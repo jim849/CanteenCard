@@ -51,3 +51,9 @@ After you change the code, rebuild: `docker compose up --build`.
 ## Your audit
 
 Write your findings in [`AUDIT.md`](AUDIT.md). The project brief is on the course site.
+
+## Team members
+
+Xu Zheming (Jim) 2023901704
+Chen Yuchen (Enzo) 2023905940
+Xu Jiexiang (Kane) 2023901702
