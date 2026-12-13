@@ -4,16 +4,14 @@ Practice app for the EPITA Computer Security course.
 Do not deploy this anywhere real.
 """
 import os
-import json
-import hmac
 import time
-import base64
 import hashlib
 import secrets
 import subprocess
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
+import jwt
 import psycopg2
 import psycopg2.extras
 from flask import (
@@ -27,7 +25,6 @@ DB_HOST = os.environ.get("DB_HOST", "db")
 DB_NAME = os.environ.get("DB_NAME", "canteencard")
 DB_USER = os.environ.get("DB_USER", "canteencard")
 DB_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "")
-JWT_SECRET = os.environ.get("JWT_SECRET", "supersecret")
 
 
 def signing_key(name):
@@ -44,6 +41,8 @@ EXPORT_DIR = "/app/exports/"
 
 app = Flask(__name__)
 SESSION_DURATION = timedelta(hours=8)
+JWT_DURATION_SECONDS = 15 * 60
+JWT_SECRET = signing_key("JWT_SECRET")
 app.config.update(
     SECRET_KEY=signing_key("SECRET_KEY"),
     SESSION_COOKIE_HTTPONLY=True,
@@ -162,47 +161,37 @@ def start_session(user):
 
 
 # --- API tokens (JWT, HS256) --------------------------------------------------
-def _b64url(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+def make_jwt(identity, session_id):
+    now = int(time.time())
+    return jwt.encode(
+        {**identity, "sid": session_id, "iat": now, "exp": now + JWT_DURATION_SECONDS,
+         "iss": "canteencard", "aud": "canteencard-api"},
+        JWT_SECRET, algorithm="HS256",
+    )
 
 
-def _b64url_decode(s: str) -> bytes:
-    s += "=" * (-len(s) % 4)
-    return base64.urlsafe_b64decode(s)
-
-
-def _sign(signing_input: str) -> str:
-    digest = hmac.new(JWT_SECRET.encode(), signing_input.encode(), hashlib.sha256).digest()
-    return _b64url(digest)
-
-
-def make_jwt(payload: dict) -> str:
-    header = _b64url(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    body = _b64url(json.dumps(payload).encode())
-    return f"{header}.{body}.{_sign(header + '.' + body)}"
-
-
-def verify_jwt(token: str):
-    """Return the payload of a valid token, or None."""
+def verify_jwt(token):
+    """Resolve a valid token to the current identity of its active session."""
     try:
-        header_b64, body_b64, signature = token.split(".")
-        header = json.loads(_b64url_decode(header_b64))
-        payload = json.loads(_b64url_decode(body_b64))
-    except Exception:
+        claims = jwt.decode(
+            token, JWT_SECRET, algorithms=["HS256"], issuer="canteencard",
+            audience="canteencard-api", options={"require": ["iat", "exp", "sid", "user_id"]},
+        )
+    except (jwt.InvalidTokenError, TypeError, ValueError, OverflowError):
         return None
-    if header.get("alg") != "HS256":
+    if not isinstance(claims["sid"], str) or type(claims["user_id"]) is not int:
         return None
-    if not hmac.compare_digest(_sign(header_b64 + "." + body_b64), signature):
-        return None
-    return payload
+    identity = lookup_session(claims["sid"])
+    return identity if identity and identity["user_id"] == claims["user_id"] else None
 
 
 def current_identity():
     """The caller: from a Bearer token if there is one, else from the session."""
-    auth = request.headers.get("Authorization", "")
-    if auth.startswith("Bearer "):
-        return verify_jwt(auth[7:].strip())
-    return g.browser_identity
+    auth = request.headers.get("Authorization")
+    if auth is None:
+        return g.browser_identity
+    scheme, _, token = auth.partition(" ")
+    return verify_jwt(token.strip()) if scheme.lower() == "bearer" and token.strip() else None
 
 
 def login_required(role=None):
@@ -244,9 +233,6 @@ def login():
         user = rows[0] if rows else None
         if verify_password(user, password):
             start_session(user)
-            session["token"] = make_jwt({
-                "user_id": user["id"], "username": user["username"], "role": user["role"],
-            })
             log(f"login success user={user['username']} role={user['role']}")
             return redirect(url_for("index"))
         error = "Wrong username or password."
@@ -276,7 +262,7 @@ def wallet():
         (me, me),
     )
     return render_template("wallet.html", balance=balance, history=history,
-                           token=session.get("token"))
+                           token=make_jwt(g.browser_identity, session["auth_session_id"]))
 
 
 @app.route("/transfer", methods=["POST"])
