@@ -9,8 +9,11 @@ import time
 import hashlib
 import secrets
 import subprocess
+from collections import OrderedDict
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from math import ceil
+from threading import Lock
 
 import jwt
 import psycopg2
@@ -227,6 +230,28 @@ def parse_amount(text):
 
 
 # --- Login --------------------------------------------------------------------
+LOGIN_ATTEMPT_LIMIT = 10
+LOGIN_WINDOW_SECONDS = 60
+LOGIN_CLIENT_LIMIT = 1024
+login_windows = OrderedDict()
+login_windows_lock = Lock()
+
+
+def reserve_login_attempt(source):
+    """Return the retry delay, or zero when this attempt can proceed."""
+    with login_windows_lock:
+        now = time.monotonic()
+        while login_windows and next(iter(login_windows.values()))[0] <= now:
+            login_windows.popitem(last=False)
+        if source not in login_windows and len(login_windows) >= LOGIN_CLIENT_LIMIT:
+            return ceil(next(iter(login_windows.values()))[0] - now)
+        expires_at, count = login_windows.get(source, (now + LOGIN_WINDOW_SECONDS, 0))
+        if count >= LOGIN_ATTEMPT_LIMIT:
+            return ceil(expires_at - now)
+        login_windows[source] = (expires_at, count + 1)
+        return 0
+
+
 @app.route("/")
 def index():
     role = session.get("role")
@@ -244,6 +269,10 @@ def login():
     error = None
     if request.method == "POST":
         require_form_csrf()
+        retry_after = reserve_login_attempt(request.remote_addr)
+        if retry_after:
+            error = "Too many login attempts. Wait a minute and try again."
+            return render_template("login.html", error=error), 429, {"Retry-After": str(retry_after)}
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         rows = query(
