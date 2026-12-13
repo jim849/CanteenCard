@@ -357,6 +357,9 @@ def transfer():
                 flash("Transfer refused: check the name and the amount.")
                 return redirect(url_for("wallet"))
             friend = next(row for row in accounts.values() if row["id"] != me)
+            if accounts[me]["balance"] < amount:
+                flash("Transfer refused: insufficient balance.")
+                return redirect(url_for("wallet"))
             if friend["balance"] > MAX_BALANCE - amount:
                 flash("Transfer refused: the recipient's card would exceed its balance limit.")
                 return redirect(url_for("wallet"))
