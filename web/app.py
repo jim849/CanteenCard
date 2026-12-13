@@ -4,6 +4,7 @@ Practice app for the EPITA Computer Security course.
 Do not deploy this anywhere real.
 """
 import os
+import hmac
 import time
 import hashlib
 import secrets
@@ -16,7 +17,7 @@ import psycopg2
 import psycopg2.extras
 from flask import (
     Flask, request, session, redirect, url_for,
-    render_template, jsonify, flash, g,
+    render_template, jsonify, flash, g, abort,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -199,6 +200,24 @@ def login_required(role=None):
     return identity is not None and (role is None or identity["role"] == role)
 
 
+# --- CSRF protection ----------------------------------------------------------
+@app.template_global()
+def csrf_token():
+    if "csrf_token" not in session:
+        session["csrf_token"] = secrets.token_urlsafe(32)
+    return session["csrf_token"]
+
+
+def valid_csrf_token(token):
+    expected = session.get("csrf_token")
+    return bool(expected and token and hmac.compare_digest(expected.encode(), token.encode()))
+
+
+def require_form_csrf():
+    if not valid_csrf_token(request.form.get("csrf_token")):
+        abort(400, description="Invalid CSRF token. Reload the page and try again.")
+
+
 def parse_amount(text):
     """Read a money amount typed by the user. Returns None if it is not a number."""
     try:
@@ -224,6 +243,7 @@ def index():
 def login():
     error = None
     if request.method == "POST":
+        require_form_csrf()
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         rows = query(
@@ -240,8 +260,13 @@ def login():
     return render_template("login.html", error=error)
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["GET", "POST"])
 def logout():
+    if not login_required():
+        return redirect(url_for("login"))
+    if request.method != "POST":
+        return render_template("logout.html")
+    require_form_csrf()
     end_session()
     return redirect(url_for("login"))
 
@@ -269,6 +294,7 @@ def wallet():
 def transfer():
     if not login_required("student"):
         return redirect(url_for("login"))
+    require_form_csrf()
     me = session["user_id"]
     amount = parse_amount(request.form.get("amount"))
     message = request.form.get("message", "")
@@ -365,6 +391,7 @@ def cashier():
 def topup():
     if not login_required("cashier"):
         return redirect(url_for("login"))
+    require_form_csrf()
     amount = parse_amount(request.form.get("amount"))
     username = request.form.get("username", "").strip()
     if amount is None or amount <= 0:
@@ -381,6 +408,10 @@ def api_topup():
     ident = current_identity()
     if not ident or ident.get("role") != "cashier":
         return jsonify({"error": "unauthorized"}), 401
+    if request.headers.get("Authorization") is None and not valid_csrf_token(
+        request.headers.get("X-CSRF-Token")
+    ):
+        return jsonify({"error": "invalid csrf token"}), 400
     data = request.get_json(silent=True) or {}
     amount = parse_amount(str(data.get("amount")))
     if amount is None or amount <= 0:
@@ -407,6 +438,7 @@ def admin():
 def admin_users():
     if not login_required("admin"):
         return redirect(url_for("login"))
+    require_form_csrf()
     if request.form.get("action") == "create":
         role = request.form.get("role", "student")
         if role not in {"student", "cashier", "admin"}:
@@ -428,6 +460,7 @@ def admin_export_info():
     """Show the size and date of a monthly export file."""
     if not login_required("admin"):
         return redirect(url_for("login"))
+    require_form_csrf()
     name = request.form.get("name", "")
     result = subprocess.run(
         "ls -l " + EXPORT_DIR + name,
@@ -442,6 +475,7 @@ def admin_log_count():
     """Count the log lines that contain a word."""
     if not login_required("admin"):
         return redirect(url_for("login"))
+    require_form_csrf()
     word = request.form.get("word", "")
     result = subprocess.run(
         ["grep", "-c", "--", word, LOG_FILE],
