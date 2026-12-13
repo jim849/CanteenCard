@@ -37,7 +37,7 @@ There are 12 students, 2 cashiers and 1 admin. You get one student account.
 
 - Python 3.11 + Flask (server-rendered Jinja2 pages and a small JSON API)
 - PostgreSQL 15
-- Docker Compose (`web` and `db` services)
+- Docker Compose (`web`, `db`, and the one-shot `db-setup` service)
 
 ## Reset
 
@@ -86,6 +86,14 @@ HTTP method, a client request, or a redirect before editing both sides.
 - Compose can run without `SECRET_KEY` and `JWT_SECRET`. The app generates separate random keys in that case, so a web restart requires a new login. If you need keys to survive a restart, use two separate randomly generated values of at least 32 bytes in your local `.env`.
 - Login permits ten POST attempts per minute per client address in the local web process. A throttled client receives HTTP 429 and a `Retry-After` header.
 - The first start upgrades password storage in an existing database while preserving account passwords and balances. A database reset is unnecessary.
+
+### Local database access
+
+Both published ports bind to localhost. Compose provisions a dedicated PostgreSQL
+login for the web app. Its generated password is kept in a local Docker volume.
+For database maintenance, use `docker compose exec db psql -U canteencard -d canteencard`.
+Running `docker compose up --build` also upgrades an existing Compose database
+and retires the old PostgreSQL password while keeping accounts and transactions.
 
 ### Integrating and handing in
 
