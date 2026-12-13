@@ -10,6 +10,7 @@ import hashlib
 import secrets
 import subprocess
 from collections import OrderedDict
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from math import ceil
@@ -85,6 +86,14 @@ def query(sql, params=None):
         return cur.fetchall() if cur.description else []
     finally:
         conn.close()
+
+
+@contextmanager
+def write_transaction():
+    with closing(get_db()) as conn:
+        conn.autocommit = False
+        with conn, conn.cursor() as cur:
+            yield cur
 
 
 # --- Passwords ----------------------------------------------------------------
@@ -329,22 +338,41 @@ def transfer():
     require_form_csrf()
     me = session["user_id"]
     amount = parse_amount(request.form.get("amount"))
+    username = request.form.get("to", "").strip()
     message = request.form.get("message", "")
-    friend = query(
-        "SELECT id FROM users WHERE username = %s AND role = 'student'",
-        (request.form.get("to", "").strip(),),
-    )
-    if amount is None or not friend or friend[0]["id"] == me:
+    if amount is None or not username or "\x00" in username or "\x00" in message:
         flash("Transfer refused: check the name and the amount.")
         return redirect(url_for("wallet"))
-    query("UPDATE users SET balance = balance - %s WHERE id = %s", (amount, me))
-    query("UPDATE users SET balance = balance + %s WHERE id = %s", (amount, friend[0]["id"]))
-    query(
-        "INSERT INTO transactions (kind, from_id, to_id, amount, message) "
-        "VALUES ('transfer', %s, %s, %s, %s)",
-        (me, friend[0]["id"], amount, message),
-    )
-    log(f"transfer from={session['username']} to_id={friend[0]['id']} amount={amount}")
+
+    try:
+        with write_transaction() as cur:
+            # Lock both accounts in the same order, including for reverse transfers.
+            cur.execute(
+                "SELECT id, balance FROM users WHERE (id = %s OR username = %s) "
+                "AND role = 'student' ORDER BY id FOR NO KEY UPDATE",
+                (me, username),
+            )
+            accounts = {row["id"]: row for row in cur.fetchall()}
+            if me not in accounts or len(accounts) != 2:
+                flash("Transfer refused: check the name and the amount.")
+                return redirect(url_for("wallet"))
+            friend = next(row for row in accounts.values() if row["id"] != me)
+            if friend["balance"] > MAX_BALANCE - amount:
+                flash("Transfer refused: the recipient's card would exceed its balance limit.")
+                return redirect(url_for("wallet"))
+            cur.execute("UPDATE users SET balance = balance - %s WHERE id = %s", (amount, me))
+            cur.execute("UPDATE users SET balance = balance + %s WHERE id = %s", (amount, friend["id"]))
+            cur.execute(
+                "INSERT INTO transactions (kind, from_id, to_id, amount, message) "
+                "VALUES ('transfer', %s, %s, %s, %s)",
+                (me, friend["id"], amount, message),
+            )
+    except psycopg2.Error:
+        app.logger.exception("Transfer transaction failed")
+        flash("Transfer failed. Try again later.")
+        return redirect(url_for("wallet"))
+
+    log(f"transfer from={session['username']} to_id={friend['id']} amount={amount}")
     flash("Money sent.")
     return redirect(url_for("wallet"))
 
