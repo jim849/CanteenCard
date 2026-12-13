@@ -214,10 +214,20 @@ def require_form_csrf():
         abort(400, description="Invalid CSRF token. Reload the page and try again.")
 
 
+CENT = Decimal("0.01")
+MAX_BALANCE = Decimal("999999.99")  # NUMERIC(8,2) in PostgreSQL
+
+
 def parse_amount(text):
-    """Read a money amount typed by the user. Returns None if it is not a number."""
+    """Return a positive amount that fits the schema exactly, or None."""
+    if type(text) not in (str, int, Decimal):
+        return None
     try:
-        return Decimal(text).quantize(Decimal("0.01"))
+        amount = Decimal(text)
+        if not amount.is_finite() or not CENT <= amount <= MAX_BALANCE:
+            return None
+        cents = amount.quantize(CENT)
+        return cents if cents == amount else None
     except (InvalidOperation, TypeError):
         return None
 
@@ -419,8 +429,8 @@ def topup():
     require_form_csrf()
     amount = parse_amount(request.form.get("amount"))
     username = request.form.get("username", "").strip()
-    if amount is None or amount <= 0:
-        flash("Top-up refused: the amount must be more than zero.")
+    if amount is None:
+        flash("Top-up refused: enter a positive amount in cents within the card limit.")
     elif credit_card(session["user_id"], username, amount):
         flash(f"Added {amount} to the card of {username}.")
     else:
@@ -439,7 +449,7 @@ def api_topup():
         return jsonify({"error": "invalid csrf token"}), 400
     data = request.get_json(silent=True) or {}
     amount = parse_amount(str(data.get("amount")))
-    if amount is None or amount <= 0:
+    if amount is None:
         return jsonify({"error": "bad amount"}), 400
     if not credit_card(ident.get("user_id"), str(data.get("username", "")), amount):
         return jsonify({"error": "no such card"}), 404
