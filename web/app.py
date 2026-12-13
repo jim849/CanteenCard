@@ -531,11 +531,12 @@ def healthz():
     try:
         get_db().close()
         return "ok", 200
-    except Exception as e:
-        return f"db error: {e}", 500
+    except psycopg2.Error:
+        app.logger.exception("Database health check failed")
+        return "db unavailable", 500
 
 
 if __name__ == "__main__":
     upgrade_password_storage()
     init_sessions()
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    app.run(host="0.0.0.0", port=5000, debug=False)
