@@ -424,20 +424,40 @@ def api_receipt(receipt_id):
 
 # --- Cashier: top-ups ---------------------------------------------------------
 def credit_card(cashier_id, username, amount):
-    """Add money to a student card. Returns False if the card does not exist."""
-    card = query(
-        "SELECT id FROM users WHERE username = %s AND role = 'student'", (username,),
-    )
-    if not card:
-        return False
-    query("UPDATE users SET balance = balance + %s WHERE id = %s", (amount, card[0]["id"]))
-    query(
-        "INSERT INTO transactions (kind, from_id, to_id, amount, message) "
-        "VALUES ('topup', %s, %s, %s, 'Top-up at the desk')",
-        (cashier_id, card[0]["id"], amount),
-    )
+    """Add money and record the top-up. Return an error string or None on success."""
+    if not isinstance(username, str) or not username or "\x00" in username:
+        return "no such card"
+    try:
+        with write_transaction() as cur:
+            cur.execute(
+                "SELECT id, balance FROM users WHERE username = %s AND role = 'student' "
+                "FOR NO KEY UPDATE",
+                (username,),
+            )
+            card = cur.fetchone()
+            if card is None:
+                return "no such card"
+            if card["balance"] > MAX_BALANCE - amount:
+                return "balance limit exceeded"
+            cur.execute("UPDATE users SET balance = balance + %s WHERE id = %s",
+                        (amount, card["id"]))
+            cur.execute(
+                "INSERT INTO transactions (kind, from_id, to_id, amount, message) "
+                "VALUES ('topup', %s, %s, %s, 'Top-up at the desk')",
+                (cashier_id, card["id"], amount),
+            )
+    except psycopg2.Error:
+        app.logger.exception("Top-up transaction failed")
+        return "top-up failed"
     log(f"topup by_id={cashier_id} card={username} amount={amount}")
-    return True
+    return None
+
+
+TOPUP_ERRORS = {
+    "no such card": ("Top-up refused: no card with this name.", 404),
+    "balance limit exceeded": ("Top-up refused: the card would exceed its balance limit.", 400),
+    "top-up failed": ("Top-up failed. Try again later.", 503),
+}
 
 
 @app.route("/cashier")
@@ -462,10 +482,9 @@ def topup():
     username = request.form.get("username", "").strip()
     if amount is None:
         flash("Top-up refused: enter a positive amount in cents within the card limit.")
-    elif credit_card(session["user_id"], username, amount):
-        flash(f"Added {amount} to the card of {username}.")
     else:
-        flash("Top-up refused: no card with this name.")
+        error = credit_card(session["user_id"], username, amount)
+        flash(TOPUP_ERRORS[error][0] if error else f"Added {amount} to the card of {username}.")
     return redirect(url_for("index"))
 
 
@@ -490,10 +509,9 @@ def api_topup():
     if amount is None:
         return jsonify({"error": "bad amount"}), 400
     username = data.get("username")
-    if not isinstance(username, str) or not username or "\x00" in username:
-        return jsonify({"error": "no such card"}), 404
-    if not credit_card(ident["user_id"], username, amount):
-        return jsonify({"error": "no such card"}), 404
+    error = credit_card(ident["user_id"], username, amount)
+    if error:
+        return jsonify({"error": error}), TOPUP_ERRORS[error][1]
     return jsonify({"ok": True, "card": username, "added": str(amount)})
 
 
