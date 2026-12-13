@@ -29,7 +29,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 DB_HOST = os.environ.get("DB_HOST", "db")
 DB_NAME = os.environ.get("DB_NAME", "canteencard")
 DB_USER = os.environ.get("DB_USER", "canteencard")
-DB_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "")
+DB_PASSWORD_FILE = os.environ.get("DB_PASSWORD_FILE")
+DB_PASSWORD = (Path(DB_PASSWORD_FILE).read_text().strip() if DB_PASSWORD_FILE
+               else os.environ.get("POSTGRES_PASSWORD", ""))
 
 
 def signing_key(name):
@@ -118,16 +120,6 @@ def verify_password(user, password):
 
 
 # --- Browser sessions ---------------------------------------------------------
-def init_sessions():
-    query("""
-        CREATE TABLE IF NOT EXISTS auth_sessions (
-            id TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            expires_at TIMESTAMPTZ NOT NULL
-        )
-    """)
-
-
 def lookup_session(session_id):
     rows = query(
         "SELECT u.id AS user_id, u.username, u.role FROM auth_sessions AS s "
@@ -538,5 +530,4 @@ def healthz():
 
 if __name__ == "__main__":
     upgrade_password_storage()
-    init_sessions()
     app.run(host="0.0.0.0", port=5000, debug=False)

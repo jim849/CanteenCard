@@ -1,37 +1,55 @@
 services:
   db:
     image: postgres:15
+    entrypoint: ["/bin/sh", "/opt/canteencard/start.sh"]
     environment:
       POSTGRES_DB: canteencard
       POSTGRES_USER: canteencard
-      POSTGRES_PASSWORD: canteen_pg_pw_2025
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - db-socket:/var/run/postgresql
+      - ./db/start.sh:/opt/canteencard/start.sh:ro
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
       - "127.0.0.1:5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U canteencard -d canteencard"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "canteencard", "-d", "canteencard"]
       interval: 3s
       timeout: 3s
       retries: 20
+
+  db-setup:
+    image: postgres:15
+    entrypoint: ["/bin/sh", "/opt/canteencard/setup.sh"]
+    network_mode: none
+    volumes:
+      - db-socket:/var/run/postgresql
+      - db-credentials:/run/canteencard
+      - ./db/setup.sh:/opt/canteencard/setup.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
 
   web:
     build: ./web
     environment:
       DB_HOST: db
       DB_NAME: canteencard
-      DB_USER: canteencard
-      POSTGRES_PASSWORD: canteen_pg_pw_2025
+      DB_USER: canteencard_web
+      DB_PASSWORD_FILE: /run/canteencard/db-password
       SECRET_KEY: ${SECRET_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-}
+    volumes:
+      - db-credentials:/run/canteencard:ro
     ports:
       - "127.0.0.1:8081:5000"
     depends_on:
-      db:
-        condition: service_healthy
+      db-setup:
+        condition: service_completed_successfully
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
 volumes:
   pgdata:
+  db-socket:
+  db-credentials:
