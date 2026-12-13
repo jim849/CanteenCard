@@ -447,13 +447,23 @@ def api_topup():
         request.headers.get("X-CSRF-Token")
     ):
         return jsonify({"error": "invalid csrf token"}), 400
-    data = request.get_json(silent=True) or {}
-    amount = parse_amount(str(data.get("amount")))
+    if not request.is_json:
+        return jsonify({"error": "bad amount"}), 400
+    try:
+        data = app.json.loads(request.get_data(), parse_float=Decimal, parse_int=Decimal)
+    except (ValueError, InvalidOperation, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        return jsonify({"error": "bad amount"}), 400
+    amount = parse_amount(data.get("amount"))
     if amount is None:
         return jsonify({"error": "bad amount"}), 400
-    if not credit_card(ident.get("user_id"), str(data.get("username", "")), amount):
+    username = data.get("username")
+    if not isinstance(username, str) or not username or "\x00" in username:
         return jsonify({"error": "no such card"}), 404
-    return jsonify({"ok": True, "card": data.get("username"), "added": str(amount)})
+    if not credit_card(ident["user_id"], username, amount):
+        return jsonify({"error": "no such card"}), 404
+    return jsonify({"ok": True, "card": username, "added": str(amount)})
 
 
 # --- Admin: users and server tools --------------------------------------------
