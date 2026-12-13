@@ -10,9 +10,10 @@ import hashlib
 import secrets
 import subprocess
 from collections import OrderedDict
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from math import ceil
+from pathlib import Path
 from threading import Lock
 
 import jwt
@@ -41,7 +42,7 @@ def signing_key(name):
     return key
 
 LOG_FILE = os.environ.get("CANTEENCARD_LOG", "/var/log/canteencard/app.log")
-EXPORT_DIR = "/app/exports/"
+EXPORT_DIR = Path("/app/exports")
 
 app = Flask(__name__)
 SESSION_DURATION = timedelta(hours=8)
@@ -494,12 +495,21 @@ def admin_export_info():
         return redirect(url_for("login"))
     require_form_csrf()
     name = request.form.get("name", "")
-    result = subprocess.run(
-        "ls -l " + EXPORT_DIR + name,
-        shell=True, capture_output=True, text=True, timeout=10,
-    )
+    export_dir = EXPORT_DIR.resolve()
+    try:
+        # Only direct regular files in the export directory are available.
+        if not name or Path(name).name != name or name in {".", ".."}:
+            return render_admin("Export file not found.")
+        export = (export_dir / name).resolve(strict=True)
+        if export.parent != export_dir or not export.is_file():
+            return render_admin("Export file not found.")
+        info = export.stat()
+    except (OSError, ValueError, RuntimeError):
+        return render_admin("Export file not found.")
+
     log(f"admin export-info name={name!r}")
-    return render_admin(result.stdout + result.stderr)
+    modified = datetime.fromtimestamp(info.st_mtime).astimezone().isoformat(timespec="seconds")
+    return render_admin(f"{name}: {info.st_size} bytes, modified {modified}")
 
 
 @app.route("/admin/log-count", methods=["POST"])
