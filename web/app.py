@@ -353,15 +353,18 @@ def search():
     q = request.args.get("q", "")
     results, error = [], None
     if q:
-        sql = (
-            "SELECT id, username FROM users "
-            "WHERE role = 'student' AND username ILIKE '%" + q + "%' "
-            "ORDER BY username"
-        )
+        # Treat search text literally, including PostgreSQL pattern characters.
+        pattern = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
         try:
-            results = query(sql)
-        except Exception as e:
-            error = f"Search error: {e}"
+            results = query(
+                "SELECT id, username FROM users "
+                "WHERE role = 'student' AND username ILIKE %s ESCAPE '!' "
+                "ORDER BY username",
+                (f"%{pattern}%",),
+            )
+        except psycopg2.Error:
+            app.logger.exception("Student search failed")
+            error = "Search is temporarily unavailable."
     return render_template("search.html", q=q, results=results, error=error)
 
 
