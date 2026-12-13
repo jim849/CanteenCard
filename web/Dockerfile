@@ -7,16 +7,14 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . /app
 
-# Log, export and backup folders, with one sample file in each.
-RUN mkdir -p /var/log/canteencard /app/exports /app/backups \
-    && touch /var/log/canteencard/app.log \
+RUN groupadd --system --gid 10001 canteencard \
+    && useradd --system --uid 10001 --gid canteencard --no-create-home canteencard \
+    && install -d -m 0755 /app/exports \
     && printf 'receipt,kind,amount\n1,transfer,4.50\n2,topup,20.00\n' > /app/exports/transactions-2026-11.csv \
-    && printf 'DB_PASSWORD=canteen_pg_pw_2025\n' > /app/config.env \
-    && printf 'username,role,balance\nadmin,admin,0.00\ncashier.wu,cashier,0.00\nalice,student,20.00\n' \
-        > /app/backups/cards_backup.csv \
-    && chmod -R 0777 /var/log/canteencard /app/backups \
-    && chmod 0666 /app/config.env
+    && install -d -o canteencard -g canteencard -m 0750 /var/log/canteencard \
+    && install -o canteencard -g canteencard -m 0640 /dev/null /var/log/canteencard/app.log
 
+USER canteencard
 EXPOSE 5000
 
 CMD ["python", "app.py"]
