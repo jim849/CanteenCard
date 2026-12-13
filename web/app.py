@@ -318,16 +318,20 @@ def wallet():
     if not login_required("student"):
         return redirect(url_for("login"))
     me = session["user_id"]
-    balance = query("SELECT balance FROM users WHERE id = %s", (me,))[0]["balance"]
-    history = query(
-        "SELECT t.id, t.kind, t.amount, t.message, t.created_at, "
-        "f.username AS sender, d.username AS receiver "
-        "FROM transactions t JOIN users f ON f.id = t.from_id "
-        "JOIN users d ON d.id = t.to_id "
-        "WHERE t.from_id = %s OR t.to_id = %s ORDER BY t.id DESC",
-        (me, me),
+    rows = query(
+        "SELECT card.balance, history.* FROM users AS card "
+        "LEFT JOIN LATERAL ("
+        "  SELECT t.id, t.kind, t.amount, t.message, t.created_at, "
+        "  f.username AS sender, d.username AS receiver "
+        "  FROM transactions t JOIN users f ON f.id = t.from_id "
+        "  JOIN users d ON d.id = t.to_id WHERE t.from_id = card.id OR t.to_id = card.id"
+        ") AS history ON TRUE WHERE card.id = %s ORDER BY history.id DESC",
+        (me,),
     )
-    return render_template("wallet.html", balance=balance, history=history,
+    if not rows:
+        return redirect(url_for("login"))
+    history = [row for row in rows if row["id"] is not None]
+    return render_template("wallet.html", balance=rows[0]["balance"], history=history,
                            token=make_jwt(g.browser_identity, session["auth_session_id"]))
 
 
