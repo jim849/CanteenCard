@@ -21,24 +21,25 @@ CREATE TABLE transactions (
     created_at TIMESTAMP NOT NULL DEFAULT now()
 );
 
+-- Existing fixture passwords are wrapped with scrypt until their next login.
 -- admin (id 1), cashiers (ids 2..3)
-INSERT INTO users (username,password,role,balance) VALUES ('admin','6ada084e96f5b497ba8b397fd641e9f5','admin',0);
-INSERT INTO users (username,password,role,balance) VALUES ('cashier.wu','c378985d629e99a4e86213db0cd5e70d','cashier',0);
-INSERT INTO users (username,password,role,balance) VALUES ('cashier.diaz','4c39e90d6a5c38a3f8a9b1f05840f240','cashier',0);
+INSERT INTO users (username,password,role,balance) VALUES ('admin','md5-wrapped:scrypt:32768:8:1$ka8sfnrVxncZtMCY$61bcb751e322eeb06d473f0bae3008c2b3533005e9a2500823f44da67349135ee33884ce348fe3011b63edae119f69e46a263e6184601c63bdf99675f8ed7dd2','admin',0);
+INSERT INTO users (username,password,role,balance) VALUES ('cashier.wu','md5-wrapped:scrypt:32768:8:1$vwcZRpiKDru7hpfP$edd0acffc7ba6d1de7c8bb492ed1ba275fca27bb92e4f871a8bca993edb39ab97b1002d90b6ccae4b4cd0d39792c5e63a70a75dc945294de0dc2fd2b6d3d570a','cashier',0);
+INSERT INTO users (username,password,role,balance) VALUES ('cashier.diaz','md5-wrapped:scrypt:32768:8:1$XdLWtyPJPK23C8m4$76cb77673b5736f13e7268846f4fae32f078289d41b949f0bbfa2e922008cdcff399362d58d027ac9cc362bcb89a6cfb1cdf20440eb3440edf5bdb39d70dce9c','cashier',0);
 
 -- students (ids 4..15)
-INSERT INTO users (username,password,role,balance) VALUES ('alice','15da1f78ad7d474862865bab1aab4d51','student',20.00);
-INSERT INTO users (username,password,role,balance) VALUES ('bob','f64ec58f956f20eb2b94f83a93d89993','student',12.50);
-INSERT INTO users (username,password,role,balance) VALUES ('carol','76725732e76a941ff7f1a2f38c067e9a','student',31.00);
-INSERT INTO users (username,password,role,balance) VALUES ('dave','5f69b00e9bbb4304d61d12867aa5e901','student',8.20);
-INSERT INTO users (username,password,role,balance) VALUES ('eve','b4b293cf828c50fc2432a8286d4c1ec5','student',45.00);
-INSERT INTO users (username,password,role,balance) VALUES ('frank','ae72f8bb484e2549b4655cf536917a42','student',3.80);
-INSERT INTO users (username,password,role,balance) VALUES ('grace','fd9197fe281a4e6824aeff0d73dc8fdc','student',17.40);
-INSERT INTO users (username,password,role,balance) VALUES ('heidi','5ae469c121b88dc7408f8ffe4acb27e6','student',22.00);
-INSERT INTO users (username,password,role,balance) VALUES ('ivan','fe2bca17ed0b598713aa4ef2bd82d7eb','student',9.90);
-INSERT INTO users (username,password,role,balance) VALUES ('judy','8efb6d0ae5882e507973ec61abd11cd1','student',60.00);
-INSERT INTO users (username,password,role,balance) VALUES ('mallory','8bb91762ee22e42c6c6a7b8d62756da4','student',14.30);
-INSERT INTO users (username,password,role,balance) VALUES ('niaj','62645d998d5e4e1268566af5def017ce','student',27.75);
+INSERT INTO users (username,password,role,balance) VALUES ('alice','scrypt:32768:8:1$9DUHyETLMjTnAzuB$cb617edea4f231b0eff4f44ff4287c0968835b3c101c906b7333ae500eb488891cb71a76d703d9c54a7c08ffc3695073ccf99a55233ce52c10c57ee18dece81c','student',20.00);
+INSERT INTO users (username,password,role,balance) VALUES ('bob','md5-wrapped:scrypt:32768:8:1$h7MoJnt5xhh3GU9M$25649c53ff87be6a1c78f11511b99fe512208ed2b547bf6559c7cf860cfb0a580fb47489b8672e6f137de93690bf128639837b69a9ee6bf8e12bdaeb260eb997','student',12.50);
+INSERT INTO users (username,password,role,balance) VALUES ('carol','md5-wrapped:scrypt:32768:8:1$a9RJSegiLdyCQpLp$5aefa6c4642f977f22165b9e3e73538805cb89cf5f7aa54dc0fe53ce04d47a5e421afce6222678b1e818ccf0c68fe2b49206a35f03398ca61f8a61d20a79bac2','student',31.00);
+INSERT INTO users (username,password,role,balance) VALUES ('dave','md5-wrapped:scrypt:32768:8:1$SGRBpinhTUuBPjVh$6f3e1f8806cdb394777449989f24f0b1a0956345a96e56b8b406de357d164e80e956e0efe41843b31454d64bcf8e34badcf8990f63eaf6eb4ff810387950b1a7','student',8.20);
+INSERT INTO users (username,password,role,balance) VALUES ('eve','md5-wrapped:scrypt:32768:8:1$OTpfPQlAiWCt7Hv7$d340343d37a89cde001aa93fe4c2203d3aa5a68e64bb3afef8eb897ce0af6e499e2ef81ddcd4427e3a67a2063edac57d25d6a36c2604924bdd122ceb2afa0aeb','student',45.00);
+INSERT INTO users (username,password,role,balance) VALUES ('frank','md5-wrapped:scrypt:32768:8:1$CyKutFsZHW0cCMMN$c9969c3d1df7af6e169faaf47a7b098257ab12e166436c0d6619a1357cf1c4a35dd8adc1250fca40cd509fd4d98f097ca4bff0a1cfea8e94ef10da3ac4d475df','student',3.80);
+INSERT INTO users (username,password,role,balance) VALUES ('grace','md5-wrapped:scrypt:32768:8:1$4OzsNJToymO6XHR0$e6ac8bdc39fd6294c98a435815e2fc68d43be2c5145f9ae43cf016edbbff646a0e41f361c851981f21f88dd31b01939e42c0badf3ad682ba539bb5cbd142783c','student',17.40);
+INSERT INTO users (username,password,role,balance) VALUES ('heidi','md5-wrapped:scrypt:32768:8:1$Eb4T9QWXpnNs2O5u$a876cb5d0f208db2e7c86a2a9ae6651685bd7abb4bb494fb707eea6ed80add72213a4ab84a3e9003cf5f259e5895cc6c1396d1f291a90e56c637979b5099cf34','student',22.00);
+INSERT INTO users (username,password,role,balance) VALUES ('ivan','md5-wrapped:scrypt:32768:8:1$zzUT6ZQNciUykKn1$6138547572aaac062194c657b5c54ebdb652fbb3026be96c0b09fcc6fe554f93b38ab0ec7527069364876217872a247465a89c806039d19be237d0482918f516','student',9.90);
+INSERT INTO users (username,password,role,balance) VALUES ('judy','md5-wrapped:scrypt:32768:8:1$G5HWLlnyhqGD3KSp$cc89f0797375f2ac2172a7d282a35c90e39c2e3c95d3f88e3d4cdd6306079277d6abb0d2cdfbf5c47119acef0dcf6d01f8353fdbbda685cc747e6d0f5e02add7','student',60.00);
+INSERT INTO users (username,password,role,balance) VALUES ('mallory','md5-wrapped:scrypt:32768:8:1$DKt2CzWwfFZ2qY1S$d387a3d7f19b29fdc3cc303589a66b26313643f1579396f989e7a84e61713a97841208de06ee66054b696eed875e5096311947058c1e97d8e0774bb44051eb26','student',14.30);
+INSERT INTO users (username,password,role,balance) VALUES ('niaj','md5-wrapped:scrypt:32768:8:1$3XuIyByfSRkYjhzS$229e2159af126cdf5cba6847069b05a29185a1acd6286bd1dae4f1fc26ba684f85cabd95caa8acbab2ecbe9d84850d953c75a9c3620369a907b7e24d3b4a0157','student',27.75);
 
 -- transactions (ids 1..25)
 INSERT INTO transactions (kind,from_id,to_id,amount,message,created_at) VALUES ('transfer',5,6,4.50,'Thanks for lunch!',TIMESTAMP '2026-11-02 12:00:00' + INTERVAL '1 days');

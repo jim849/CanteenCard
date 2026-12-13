@@ -18,6 +18,7 @@ from flask import (
     Flask, request, session, redirect, url_for,
     render_template, jsonify, flash,
 )
+from werkzeug.security import check_password_hash, generate_password_hash
 
 # --- Configuration ------------------------------------------------------------
 DB_HOST = os.environ.get("DB_HOST", "db")
@@ -64,8 +65,35 @@ def query(sql, params=None):
 
 
 # --- Passwords ----------------------------------------------------------------
-def hash_password(password):
-    return hashlib.md5(password.encode()).hexdigest()
+LEGACY_PASSWORD_PREFIX = "md5-wrapped:"
+DUMMY_PASSWORD_HASH = generate_password_hash("unused login placeholder", method="scrypt")
+
+
+def upgrade_password_storage():
+    # Keep existing passwords usable without leaving raw legacy hashes in the database.
+    rows = query("SELECT id, password FROM users WHERE password ~ '^[0-9a-f]{32}$'")
+    for row in rows:
+        legacy_hash = row["password"]
+        wrapped = LEGACY_PASSWORD_PREFIX + generate_password_hash(legacy_hash, method="scrypt")
+        query("UPDATE users SET password = %s WHERE id = %s AND password = %s",
+              (wrapped, row["id"], legacy_hash))
+
+
+def verify_password(user, password):
+    if user is None:
+        check_password_hash(DUMMY_PASSWORD_HASH, password)
+        return False
+    stored = user["password"]
+    if not stored.startswith(LEGACY_PASSWORD_PREFIX):
+        return check_password_hash(stored, password)
+
+    # Upgrade accounts whose original plaintext is available only at login.
+    legacy_hash = hashlib.md5(password.encode(), usedforsecurity=False).hexdigest()
+    if not check_password_hash(stored.removeprefix(LEGACY_PASSWORD_PREFIX), legacy_hash):
+        return False
+    query("UPDATE users SET password = %s WHERE id = %s AND password = %s",
+          (generate_password_hash(password, method="scrypt"), user["id"], stored))
+    return True
 
 
 # --- API tokens (JWT, HS256) --------------------------------------------------
@@ -151,12 +179,11 @@ def login():
         username = request.form.get("username", "")
         password = request.form.get("password", "")
         rows = query(
-            "SELECT id, username, role FROM users "
-            "WHERE username = %s AND password = %s",
-            (username, hash_password(password)),
+            "SELECT id, username, role, password FROM users WHERE username = %s",
+            (username,),
         )
-        if rows:
-            user = rows[0]
+        user = rows[0] if rows else None
+        if verify_password(user, password):
             session["user_id"] = user["id"]
             session["username"] = user["username"]
             session["role"] = user["role"]
@@ -340,7 +367,8 @@ def admin_users():
     if request.form.get("action") == "create":
         query(
             "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)",
-            (request.form.get("username"), hash_password(request.form.get("password", "")),
+            (request.form.get("username"),
+             generate_password_hash(request.form.get("password", ""), method="scrypt"),
              request.form.get("role", "student")),
         )
     elif request.form.get("action") == "delete":
@@ -385,4 +413,5 @@ def healthz():
 
 
 if __name__ == "__main__":
+    upgrade_password_storage()
     app.run(host="0.0.0.0", port=5000, debug=True)
