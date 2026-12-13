@@ -363,7 +363,7 @@ def cashier():
 
 @app.route("/topup", methods=["POST"])
 def topup():
-    if not login_required():
+    if not login_required("cashier"):
         return redirect(url_for("login"))
     amount = parse_amount(request.form.get("amount"))
     username = request.form.get("username", "").strip()
@@ -408,11 +408,15 @@ def admin_users():
     if not login_required("admin"):
         return redirect(url_for("login"))
     if request.form.get("action") == "create":
+        role = request.form.get("role", "student")
+        if role not in {"student", "cashier", "admin"}:
+            flash("Unknown user role.")
+            return redirect(url_for("admin"))
         query(
             "INSERT INTO users (username, password, role) VALUES (%s, %s, %s)",
             (request.form.get("username"),
              generate_password_hash(request.form.get("password", ""), method="scrypt"),
-             request.form.get("role", "student")),
+             role),
         )
     elif request.form.get("action") == "delete":
         query("DELETE FROM users WHERE id = %s", (request.form.get("user_id"),))
