@@ -9,14 +9,16 @@ import hmac
 import time
 import base64
 import hashlib
+import secrets
 import subprocess
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 import psycopg2
 import psycopg2.extras
 from flask import (
     Flask, request, session, redirect, url_for,
-    render_template, jsonify, flash,
+    render_template, jsonify, flash, g,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -26,13 +28,28 @@ DB_NAME = os.environ.get("DB_NAME", "canteencard")
 DB_USER = os.environ.get("DB_USER", "canteencard")
 DB_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "")
 JWT_SECRET = os.environ.get("JWT_SECRET", "supersecret")
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-session-key")
+
+
+def signing_key(name):
+    value = os.environ.get(name)
+    if not value:
+        return secrets.token_bytes(32)
+    key = value.encode()
+    if len(key) < 32:
+        raise RuntimeError(f"{name} must contain at least 32 bytes")
+    return key
 
 LOG_FILE = os.environ.get("CANTEENCARD_LOG", "/var/log/canteencard/app.log")
 EXPORT_DIR = "/app/exports/"
 
 app = Flask(__name__)
-app.secret_key = SECRET_KEY
+SESSION_DURATION = timedelta(hours=8)
+app.config.update(
+    SECRET_KEY=signing_key("SECRET_KEY"),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=SESSION_DURATION,
+)
 
 
 def log(msg):
@@ -96,6 +113,54 @@ def verify_password(user, password):
     return True
 
 
+# --- Browser sessions ---------------------------------------------------------
+def init_sessions():
+    query("""
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            expires_at TIMESTAMPTZ NOT NULL
+        )
+    """)
+
+
+def lookup_session(session_id):
+    rows = query(
+        "SELECT u.id AS user_id, u.username, u.role FROM auth_sessions AS s "
+        "JOIN users AS u ON u.id = s.user_id WHERE s.id = %s AND s.expires_at > NOW()",
+        (session_id,),
+    )
+    return rows[0] if rows else None
+
+
+@app.before_request
+def load_browser_identity():
+    session_id = session.get("auth_session_id")
+    g.browser_identity = lookup_session(session_id) if session_id else None
+    if g.browser_identity is not None:
+        if any(session.get(key) != value for key, value in g.browser_identity.items()):
+            session.update(g.browser_identity)
+    elif session_id or "user_id" in session:
+        session.clear()
+
+
+def end_session():
+    session_id = session.get("auth_session_id")
+    if session_id:
+        query("DELETE FROM auth_sessions WHERE id = %s", (session_id,))
+    session.clear()
+
+
+def start_session(user):
+    end_session()
+    session_id = secrets.token_urlsafe(32)
+    query("DELETE FROM auth_sessions WHERE expires_at <= NOW()")
+    query("INSERT INTO auth_sessions (id, user_id, expires_at) VALUES (%s, %s, NOW() + %s)",
+          (session_id, user["id"], SESSION_DURATION))
+    session.update(auth_session_id=session_id, user_id=user["id"],
+                   username=user["username"], role=user["role"])
+
+
 # --- API tokens (JWT, HS256) --------------------------------------------------
 def _b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
@@ -137,18 +202,12 @@ def current_identity():
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         return verify_jwt(auth[7:].strip())
-    if "user_id" in session:
-        return {"user_id": session["user_id"], "username": session.get("username"),
-                "role": session.get("role")}
-    return None
+    return g.browser_identity
 
 
 def login_required(role=None):
-    if "user_id" not in session:
-        return False
-    if role and session.get("role") != role:
-        return False
-    return True
+    identity = g.browser_identity
+    return identity is not None and (role is None or identity["role"] == role)
 
 
 def parse_amount(text):
@@ -184,9 +243,7 @@ def login():
         )
         user = rows[0] if rows else None
         if verify_password(user, password):
-            session["user_id"] = user["id"]
-            session["username"] = user["username"]
-            session["role"] = user["role"]
+            start_session(user)
             session["token"] = make_jwt({
                 "user_id": user["id"], "username": user["username"], "role": user["role"],
             })
@@ -199,7 +256,7 @@ def login():
 
 @app.route("/logout")
 def logout():
-    session.clear()
+    end_session()
     return redirect(url_for("login"))
 
 
@@ -414,4 +471,5 @@ def healthz():
 
 if __name__ == "__main__":
     upgrade_password_storage()
+    init_sessions()
     app.run(host="0.0.0.0", port=5000, debug=True)
