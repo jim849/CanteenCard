@@ -5,7 +5,7 @@
 | Name | GitHub login |
 |---|---|
 | Xu Zheming (Jim) | `jim849` |
-| Chen Yuchen (Enzo) | Pending confirmation |
+| Chen Yuchen (Enzo) | `chenyuchen976` |
 | Xu Jiexiang (Kane) | `KaneXu2005` |
 
 ## Findings
