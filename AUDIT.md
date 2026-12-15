@@ -103,7 +103,7 @@ Compose environment. The transfer was recorded at 13:25:53 Europe/Paris.
 | Findings | What Xu personally observed | Corroboration |
 |---|---|---|
 | B3, B6 | The sender wallet displayed “Money sent.” and EUR 17.50. The recipient wallet displayed EUR 7.50. Both histories showed EUR 2.50 and receipt `#27`. | The two wallet screenshots match the read-only database check. Balances started at EUR 20.00 and EUR 5.00. The number of transfers between the accounts increased from zero to one. |
-| B7 | Both participants' wallets displayed the link to `#27`. | The screenshots establish link visibility. A first-hand request to the receipt endpoint and the unrelated-account check remain pending. |
+| B7 | Xu opened receipt `#27` in the recipient session and saw the correct parties and amount. Xu then signed in as the unrelated fixture student `b_personal_observer` and opened the same receipt, which returned `{"error":"not found"}`. | Both screenshots match the server responses for `GET /api/receipt/27`: `200` at 13:36:11 and `404` at 13:37:57 Europe/Paris. This checks browser-session authorization on the fixed version. |
 
 This records the successful path on the fixed version. The injected-failure
 and concurrent cases above are covered by the separate automated regression.
