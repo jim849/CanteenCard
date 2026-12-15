@@ -13,6 +13,26 @@
 | # | Flaw | Where (file and function, or URL) | How to attack (exact steps or command) | What the attacker gets | Severity | Fixed? (commit) |
 |---|---|---|---|---|---|---|
 
+### B — First-hand verification on the fixed version
+
+Xu Jiexiang (Kane) ran these checks on 15 December 2026 in an isolated Docker
+Compose environment. The terminal run on `a437b93` passed all 26 B1–B6
+assertions. Xu also submitted the browser transfer that created receipt `#27`
+and checked it with a participant session and an unrelated student session.
+The [first-hand regression record](#first-hand-regression-record-for-b-on-15-december-2026)
+provides the timing and corroboration. Evidence of reproduction on the original
+version remains pending.
+
+| # | Finding | Where | First-hand observation on the fixed version | Provisional severity | Fix on `main` |
+|---|---|---|---|---|---|
+| B1 | Invalid monetary amounts | `web/app.py`, `parse_amount()` and fund routes | Exact positive cent amounts passed. Eight invalid inputs were rejected. A rejected transfer left both balances and the transfer count unchanged. | High | `af039c7` |
+| B2 | Malformed top-up JSON and numeric precision loss | `web/app.py`, `api_topup()` | A one-cent JSON credit returned `200` and added one ledger entry. A non-object body and a fractional-cent value returned `400`, leaving the card at EUR 4.01 with one entry. | Low | `4ee0eeb` |
+| B3 | Non-atomic transfer updates | `web/app.py`, `transfer()` and `write_transaction()` | Xu's EUR 2.50 transfer created receipt `#27` and exactly one entry. In the terminal run, a controlled ledger-write failure preserved both affected balances and created zero entries. | High | `98f802f` |
+| B4 | Missing available-balance enforcement | `web/app.py`, `transfer()` | Four simultaneous EUR 3.00 requests against a EUR 7.50 balance produced two successes and two refusals. The sender finished at EUR 1.50 and the ledger gained two entries. | High | `19d3174` |
+| B5 | Non-atomic top-up updates | `web/app.py`, `credit_card()`, `topup()` and `api_topup()` | Both top-up routes produced matching receipts. Controlled failures left a test card at EUR 4.00 with zero new receipts, and the API returned `503`. | Medium | `5ca75c8` |
+| B6 | Inconsistent wallet balance and history | `web/app.py`, `wallet()` | Both wallets displayed `#27` with balances matching the database. In the concurrent check, all 16 sampled views matched the visible ledger and ended at EUR 2.08 with eight entries. | Low | `217dfca` |
+| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` | Xu opened his test receipt `#27` as the recipient and received `200`. The unrelated fixture student requested the same receipt and received `404` with `{"error":"not found"}`. Screenshots and server logs match. | High | `572b1e1` |
+
 ## Code review and fixes
 
 The entries below record code review observations, their expected impact, and
