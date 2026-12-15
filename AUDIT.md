@@ -38,6 +38,26 @@ version remains pending.
 The entries below record code review observations, their expected impact, and
 the associated fixes.
 
+### Baseline source comparison
+
+The following source checks compare the group starting revision `9cab2a9`
+with the fix commits on `main`. The observations come from reading the
+code at those revisions.
+
+| Item | Observation at `9cab2a9` | Change on `main` |
+|---|---|---|
+| A1 | `hash_password()` at `9cab2a9` hashed passwords directly with MD5 and no per-account salt. Identical passwords therefore produced identical digests. | `89a53d5` added salted scrypt storage and a legacy migration path. |
+| A2 | Normal logout at `9cab2a9` cleared the Flask browser session and redirected to `/login`. The application had no server-side session registry or session record to revoke. | `5ee8563` added server-side session lookup and revokes the session record on logout. |
+| A3 | `verify_jwt()` at `9cab2a9` checked the HS256 signature using a predictable default signing key. It lacked checks for token expiration and an active server-side session. | `7c070af` uses stronger signing keys, requires expiration, and checks the corresponding active session. |
+| A4 | At `9cab2a9`, `cashier()` and `api_topup()` required the cashier role. The browser top-up handler `topup()` required a login only. | `5027f2b` added the cashier role check to the browser top-up handler. |
+| A5 | At `9cab2a9`, creating an account required the administrator role. The handler stored the submitted role without checking whether the application supported it. | `5027f2b` restricts account creation to the `student`, `cashier`, and `admin` role values. |
+| A6 | At `9cab2a9`, the browser forms carried no CSRF tokens, and the handlers for state-changing requests did not validate them. `GET /logout` cleared the browser session directly. | `32817a4` added token validation to the protected request handlers and requires a CSRF-protected `POST` to sign out. |
+| A7 | At `9cab2a9`, a failed login displayed `Wrong username or password.`. The application had no attempt limit and returned neither HTTP `429` nor a `Retry-After` header on that path. | `8ef4f11` added a per-client attempt limit and returns HTTP `429` with `Retry-After` when the limit is reached. |
+| B3 | `transfer()` called the autocommit database helper separately for the debit, credit, and ledger entry. | `98f802f` puts those writes in a single transaction. |
+| B7 | `api_receipt()` looked up the receipt by ID. | `572b1e1` constrains the lookup to transactions in which the caller participated. |
+| C2 | The wallet template explicitly exempted stored messages from HTML escaping. | `cc5c0f5` restores default template escaping for those messages. |
+| C3 | `admin_export_info()` invoked a shell to display export metadata. | `4768bd8` reads metadata directly from a file in the export directory. |
+
 ### A — Authentication and authorization
 
 | # | Review item | Where | Impact or change | Provisional severity | Fix on `main` |
