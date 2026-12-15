@@ -339,17 +339,17 @@ Xu Zheming ran the following checks on his local Docker Compose instance on
 
 #### Optional screenshot index
 
-The original screenshots are kept in the local `output/audit/` directory.
+These screenshots document the fixed-version checks recorded above.
 
-| Check | Local screenshots |
+| Check | Screenshot evidence |
 |---|---|
-| A1 | `A1-Alice-Wallet.png`, `A1-Password-Storage-Scheme.png` |
-| A2 | `A2-Login-Page-After-Logout.png`, `A2-Wallet-Redirect-To-Login.png` |
-| A3 | `A3-Bearer-Receipt-Before-After-Logout.png` |
-| A4 | `A4-Student-TopUp-Role-Check.png` |
-| A5 | `A5-Unsupported-Role-Rejected.png` |
-| A6 | `A6-CSRF-Form-Validation.png` |
-| A7 | `A7-Login-Rate-Limit.png` |
+| A1 | [A1-Alice-Wallet](docs/audit/part-a/A1-Alice-Wallet.png), [A1-Password-Storage-Scheme](docs/audit/part-a/A1-Password-Storage-Scheme.png) |
+| A2 | [A2-Login-Page-After-Logout](docs/audit/part-a/A2-Login-Page-After-Logout.png), [A2-Wallet-Redirect-To-Login](docs/audit/part-a/A2-Wallet-Redirect-To-Login.png) |
+| A3 | [A3-Bearer-Receipt-Before-After-Logout](docs/audit/part-a/A3-Bearer-Receipt-Before-After-Logout.png) |
+| A4 | [A4-Student-TopUp-Role-Check](docs/audit/part-a/A4-Student-TopUp-Role-Check.png) |
+| A5 | [A5-Unsupported-Role-Rejected](docs/audit/part-a/A5-Unsupported-Role-Rejected.png) |
+| A6 | [A6-CSRF-Form-Validation](docs/audit/part-a/A6-CSRF-Form-Validation.png) |
+| A7 | [A7-Login-Rate-Limit](docs/audit/part-a/A7-Login-Rate-Limit.png) |
 
 ## The most severe flaw
 
