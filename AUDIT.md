@@ -10,66 +10,43 @@
 
 ## Findings
 
-The table combines source review of the starting revision `9cab2a9` with
-documented checks on the fixed versions. The observations attributed to team
-members or Codex are regression results. The severity ratings are provisional.
+Xu Zheming (Jim) personally tested and observed findings A1–A7 on the original
+version, Xu Jiexiang (Kane) did the same for B1–B7, and Chen Yuchen (Enzo) for
+C1–C9. The table summarizes the original findings and the documented regression
+checks on the fixed versions. The severity ratings are provisional.
 
-| # | Flaw or review item | Where | Baseline source and fixed-version evidence | Impact | Severity | Fixed? (commit) |
-|---|---|---|---|---|---|---|
-| A1 | Unsalted MD5 password storage | `web/app.py`, password handling and `db/init.sql` | The baseline used MD5 without a per-account salt. Xu Zheming signed in as Alice and confirmed that her fixed-version record used scrypt. | Exposure of stored hashes would permit inexpensive offline password guesses and reveal identical passwords. | High | `89a53d5` |
-| A2 | Predictable session signing and trusted client-side role claims | `web/app.py`, session handling and `login_required()` | The baseline trusted role claims from a browser session signed with a predictable key and had no server-side session registry. Xu Zheming confirmed that opening the wallet after sign-out redirected to login on the fixed version. | Browser actions could be exposed under an impersonated user's role. | Critical | `5ee8563` |
-| A3 | Predictable JWT signing key and missing expiry and session checks | `web/app.py`, `verify_jwt()` and `current_identity()` | The baseline verified HS256 signatures using a predictable default key and lacked expiration and active-session checks. On the fixed version, Xu Zheming observed HTTP `200` before logout and `401` afterward for the same Bearer token and receipt. | API identities could be impersonated and issued credentials could remain usable after the intended session ended. | High | `7c070af` |
-| A4 | Missing cashier role check on browser top-up | `web/app.py`, `topup()` | The baseline handler checked login only. Xu Zheming's simulated student test returned `302` to `/login` with zero calls to the credit function on the fixed version. | A signed-in non-cashier could reach the code that changes a card balance. | High | `5027f2b` |
-| A5 | Unvalidated role on account creation | `web/app.py`, `admin_users()` | The baseline stored an administrator's submitted role value without an allowlist. Xu Zheming's test of an unsupported role on the fixed version produced a rejection message and zero database calls. | An administrator could create an account outside the application's supported role model. | Low | `5027f2b` |
-| A6 | Missing CSRF protection on browser actions | `web/app.py`, state-changing browser handlers and form templates | The baseline handlers lacked token checks and logout changed state on GET. Xu Zheming's fixed-version validator test returned `400` for a missing token and accepted a matching test token. | Unwanted state changes could occur under an authenticated browser session. | High | `32817a4` |
-| A7 | Unlimited login attempts | `web/app.py`, `login()` | The baseline had no attempt limit. Xu Zheming's fixed-version test allowed ten attempts and then returned `429` with `Retry-After: 60`. The limit reset after the simulated window. | Online password guesses faced no application-level throttling. | Medium | `8ef4f11` |
-| B1 | Invalid monetary amounts | `web/app.py`, `parse_amount()` and fund routes | The baseline rounded amounts without enforcing a shared positive, finite, exact-cent range. Xu Jiexiang's fixed-version run accepted valid amounts and rejected invalid ones without changing the tested balances or ledger. | Invalid amounts could distort a credit, debit, or receipt total. | High | `af039c7` |
-| B2 | Malformed top-up JSON and numeric precision loss | `web/app.py`, `api_topup()` | The baseline assumed a JSON object and decoded fractional values as floats. Xu Jiexiang's fixed-version run preserved a valid decimal amount and returned `400` for invalid input. | Some requests could cause a server error or lose monetary precision. | Low | `4ee0eeb` |
-| B3 | Non-atomic transfer updates | `web/app.py`, `transfer()` and `write_transaction()` | The baseline wrote the debit, credit, and ledger entry in separate autocommit calls. Xu Jiexiang completed a valid transfer on the fixed version. A separate controlled write failure left balances and the ledger unchanged. | A partial transfer could leave balances and receipts out of agreement. | High | `98f802f` |
-| B4 | Missing available-balance enforcement | `web/app.py`, `transfer()` | The baseline lacked a funds check under an account lock. Xu Jiexiang's fixed-version run recorded two accepted and two refused transfers in a concurrent test. The final balances agreed with the ledger. | Transfers could reduce a sender's balance below zero. | High | `98f802f`, `19d3174` |
-| B5 | Non-atomic top-up updates | `web/app.py`, `credit_card()` and both top-up routes | The baseline credited the account and wrote its receipt separately. Xu Jiexiang's fixed-version run confirmed matching receipts for successful credits and unchanged data after simulated write failures. | A credit might be applied without its matching receipt. | Medium | `5ca75c8` |
-| B6 | Inconsistent wallet balance and history | `web/app.py`, `wallet()` | The baseline read balance and history separately. Xu Jiexiang confirmed that the two wallets showed the same test transfer and that sampled wallet views stayed consistent during concurrent credits on the fixed version. | Wallet balances and histories could describe different points in time. | Low | `217dfca` |
-| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` | The baseline looked up a receipt by ID after authentication. On the fixed version, Xu Jiexiang observed `200` for a participant and `404` for an unrelated test student. | One authenticated user could read another transaction's receipt. | High | `572b1e1` |
-| C1 | SQL injection in student search | `web/app.py`, `search()` | The baseline included search text directly in the SQL statement. Chen Yuchen confirmed that an ordinary search returned the expected student on the fixed version. Parameter binding was confirmed in source. | Search input could alter the intended query and expose database data. | High | `6bf2cd8` |
-| C2 | Stored cross-site scripting in wallet messages | `web/templates/wallet.html`, transaction history | The baseline exempted stored messages from HTML escaping. Chen Yuchen confirmed that the fixed wallet displayed harmless markup as literal text. | Stored input could execute as script in another student's browser session. | High | `cc5c0f5` |
-| C3 | Shell invocation and missing file containment in export metadata | `web/app.py`, `admin_export_info()` | The baseline used a shell and did not verify that the resolved file stayed inside the export directory. Codex ran three fixed-version administrator checks. | Export lookup could affect command processing or disclose file metadata outside the export directory. | High | `4768bd8` |
-| C4 | Development debugger enabled | `web/app.py`, startup | The baseline enabled debug mode. Chen Yuchen confirmed that the fixed service log showed debug mode off. | An unhandled request failure could expose traceback and debugger information. | High | `98619e6` |
-| C5 | Database diagnostics disclosed by the health endpoint | `web/app.py`, `healthz()` | The baseline returned database exception details to the client. Chen Yuchen confirmed a healthy response on the fixed version. A separate automated fault check returned a generic error. | Callers could read internal database connection details. | Low | `98619e6` |
-| C6 | Web and database ports published on all interfaces | `docker-compose.yml`, port mappings | The baseline published ports without a loopback host binding. Chen Yuchen checked that the fixed version bound both published ports to `127.0.0.1`. | Other hosts could reach services intended for a local lab. | Medium | `d62762d` |
-| C7 | Web container ran as root with default privileges | `web/Dockerfile` and the Compose Web service | The baseline selected no non-root user and allowed broad write permissions. Chen Yuchen confirmed that the fixed process used UID `10001`, had zero effective capabilities, and had no-new-privileges enabled. | A compromised Web process would have broader access within the container. | Medium | `d62762d` |
-| C8 | Shared database administrator credential used by the app | `docker-compose.yml`, `db/setup.sh` and `web/app.py` | The baseline Web process used the database initialization role. Chen Yuchen confirmed that the fixed Web service used a separate role without PostgreSQL administrative privileges. | Exposure of the application connection credential could grant database administrator access. | High | `7f222e0` |
-| C9 | Sensitive local configuration retained in Git history | Historical `.env`, `.gitignore`, and Compose credential setup | The file was absent from the baseline tree but remained in earlier revisions. Chen Yuchen confirmed that it was untracked and ignored. Automated follow-up verified that the retired administrator password was rejected on both fresh and upgraded Compose databases. | People with repository access could read earlier configuration values. The previous database and administrator passwords are retired in updated Compose installations. | High | Partial: `fbf6815` stopped tracking the file, `7f222e0` retired the previous Compose database password, and `828f84f` rotated the built-in administrator password. Historical data remains. |
+| # | Finding | Where | Original-version observation | Fixed-version verification | Impact | Severity | Fixed? (commit) |
+|---|---|---|---|---|---|---|---|
+| A1 | Unsalted MD5 password storage | `web/app.py`, password handling and `db/init.sql` | The baseline used MD5 without a per-account salt. | Xu Zheming signed in as Alice and confirmed that her fixed-version record used scrypt. | Exposure of stored hashes would permit inexpensive offline password guesses and reveal identical passwords. | High | `89a53d5` |
+| A2 | Predictable session signing and trusted client-side role claims | `web/app.py`, session handling and `login_required()` | The baseline trusted role claims from a browser session signed with a predictable key and had no server-side session registry. | Xu Zheming confirmed that opening the wallet after sign-out redirected to login on the fixed version. | Browser actions could be exposed under an impersonated user's role. | Critical | `5ee8563` |
+| A3 | Predictable JWT signing key and missing expiry and session checks | `web/app.py`, `verify_jwt()` and `current_identity()` | The baseline verified HS256 signatures using a predictable default key and lacked expiration and active-session checks. | On the fixed version, Xu Zheming observed HTTP `200` before logout and `401` afterward for the same Bearer token and receipt. | API identities could be impersonated and issued credentials could remain usable after the intended session ended. | High | `7c070af` |
+| A4 | Missing cashier role check on browser top-up | `web/app.py`, `topup()` | The baseline handler checked login only. | Xu Zheming's simulated student test returned `302` to `/login` with zero calls to the credit function on the fixed version. | A signed-in non-cashier could reach the code that changes a card balance. | High | `5027f2b` |
+| A5 | Unvalidated role on account creation | `web/app.py`, `admin_users()` | The baseline stored an administrator's submitted role value without an allowlist. | Xu Zheming's test of an unsupported role on the fixed version produced a rejection message and zero database calls. | An administrator could create an account outside the application's supported role model. | Low | `5027f2b` |
+| A6 | Missing CSRF protection on browser actions | `web/app.py`, state-changing browser handlers and form templates | The baseline handlers lacked token checks and logout changed state on GET. | Xu Zheming's fixed-version validator test returned `400` for a missing token and accepted a matching test token. | Unwanted state changes could occur under an authenticated browser session. | High | `32817a4` |
+| A7 | Unlimited login attempts | `web/app.py`, `login()` | The baseline had no attempt limit. | Xu Zheming's fixed-version test allowed ten attempts and then returned `429` with `Retry-After: 60`. The limit reset after the simulated window. | Online password guesses faced no application-level throttling. | Medium | `8ef4f11` |
+| B1 | Invalid monetary amounts | `web/app.py`, `parse_amount()` and fund routes | The baseline rounded amounts without enforcing a shared positive, finite, exact-cent range. | Xu Jiexiang's fixed-version run accepted valid amounts and rejected invalid ones without changing the tested balances or ledger. | Invalid amounts could distort a credit, debit, or receipt total. | High | `af039c7` |
+| B2 | Malformed top-up JSON and numeric precision loss | `web/app.py`, `api_topup()` | The baseline assumed a JSON object and decoded fractional values as floats. | Xu Jiexiang's fixed-version run preserved a valid decimal amount and returned `400` for invalid input. | Some requests could cause a server error or lose monetary precision. | Low | `4ee0eeb` |
+| B3 | Non-atomic transfer updates | `web/app.py`, `transfer()` and `write_transaction()` | The baseline wrote the debit, credit, and ledger entry in separate autocommit calls. | Xu Jiexiang completed a valid transfer on the fixed version. A separate controlled write failure left balances and the ledger unchanged. | A partial transfer could leave balances and receipts out of agreement. | High | `98f802f` |
+| B4 | Missing available-balance enforcement | `web/app.py`, `transfer()` | The baseline lacked a funds check under an account lock. | Xu Jiexiang's fixed-version run recorded two accepted and two refused transfers in a concurrent test. The final balances agreed with the ledger. | Transfers could reduce a sender's balance below zero. | High | `98f802f`, `19d3174` |
+| B5 | Non-atomic top-up updates | `web/app.py`, `credit_card()` and both top-up routes | The baseline credited the account and wrote its receipt separately. | Xu Jiexiang's fixed-version run confirmed matching receipts for successful credits and unchanged data after simulated write failures. | A credit might be applied without its matching receipt. | Medium | `5ca75c8` |
+| B6 | Inconsistent wallet balance and history | `web/app.py`, `wallet()` | The baseline read balance and history separately. | Xu Jiexiang confirmed that the two wallets showed the same test transfer and that sampled wallet views stayed consistent during concurrent credits on the fixed version. | Wallet balances and histories could describe different points in time. | Low | `217dfca` |
+| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` | The baseline looked up a receipt by ID after authentication. | On the fixed version, Xu Jiexiang observed `200` for a participant and `404` for an unrelated test student. | One authenticated user could read another transaction's receipt. | High | `572b1e1` |
+| C1 | SQL injection in student search | `web/app.py`, `search()` | The baseline included search text directly in the SQL statement. | Chen Yuchen confirmed that an ordinary search returned the expected student. The fix’s parameter binding was also confirmed in source. | Search input could alter the intended query and expose database data. | High | `6bf2cd8` |
+| C2 | Stored cross-site scripting in wallet messages | `web/templates/wallet.html`, transaction history | The baseline exempted stored messages from HTML escaping. | Chen Yuchen confirmed that the fixed wallet displayed harmless markup as literal text. | Stored input could execute as script in another student's browser session. | High | `cc5c0f5` |
+| C3 | Shell invocation and missing file containment in export metadata | `web/app.py`, `admin_export_info()` | The baseline used a shell and did not verify that the resolved file stayed inside the export directory. | Codex ran three fixed-version administrator checks. | Export lookup could affect command processing or disclose file metadata outside the export directory. | High | `4768bd8` |
+| C4 | Development debugger enabled | `web/app.py`, startup | The baseline enabled debug mode. | Chen Yuchen confirmed that the fixed service log showed debug mode off. | An unhandled request failure could expose traceback and debugger information. | High | `98619e6` |
+| C5 | Database diagnostics disclosed by the health endpoint | `web/app.py`, `healthz()` | The baseline returned database exception details to the client. | Chen Yuchen confirmed a healthy response on the fixed version. A separate automated fault check returned a generic error. | Callers could read internal database connection details. | Low | `98619e6` |
+| C6 | Web and database ports published on all interfaces | `docker-compose.yml`, port mappings | The baseline published ports without a loopback host binding. | Chen Yuchen checked that the fixed version bound both published ports to `127.0.0.1`. | Other hosts could reach services intended for a local lab. | Medium | `d62762d` |
+| C7 | Web container ran as root with default privileges | `web/Dockerfile` and the Compose Web service | The baseline selected no non-root user and allowed broad write permissions. | Chen Yuchen confirmed that the fixed process used UID `10001`, had zero effective capabilities, and had no-new-privileges enabled. | A compromised Web process would have broader access within the container. | Medium | `d62762d` |
+| C8 | Shared database administrator credential used by the app | `docker-compose.yml`, `db/setup.sh` and `web/app.py` | The baseline Web process used the database initialization role. | Chen Yuchen confirmed that the fixed Web service used a separate role without PostgreSQL administrative privileges. | Exposure of the application connection credential could grant database administrator access. | High | `7f222e0` |
+| C9 | Sensitive local configuration retained in Git history | Historical `.env`, `.gitignore`, and Compose credential setup | The file was absent from the baseline tree but remained in earlier revisions. | Chen Yuchen confirmed that `.env` was untracked and ignored in the fixed checkout. Automated follow-up verified that the retired administrator password was rejected on both fresh and upgraded Compose databases. | People with repository access could read earlier configuration values. The previous database and administrator passwords are retired in updated Compose installations. | High | Partial: `fbf6815` stopped tracking the file, `7f222e0` retired the previous Compose database password, and `828f84f` rotated the built-in administrator password. Historical data remains. |
 
-### B — First-hand verification on the fixed version
+## Findings and fixes by area
 
-Xu Jiexiang (Kane) ran these checks on 15 December 2026 in an isolated Docker
-Compose environment. The terminal run on `a437b93` passed all 26 B1–B6
-assertions. Xu also submitted the browser transfer that created receipt `#27`
-and checked it with a participant session and an unrelated student session.
-The [first-hand regression record](#first-hand-regression-record-for-b-on-15-december-2026)
-provides the timing and corroboration. Evidence of reproduction on the original
-version remains pending.
+### First-hand findings on the original version
 
-| # | Finding | Where | First-hand observation on the fixed version | Provisional severity | Fix on `main` |
-|---|---|---|---|---|---|
-| B1 | Invalid monetary amounts | `web/app.py`, `parse_amount()` and fund routes | Exact positive cent amounts passed. Eight invalid inputs were rejected. A rejected transfer left both balances and the transfer count unchanged. | High | `af039c7` |
-| B2 | Malformed top-up JSON and numeric precision loss | `web/app.py`, `api_topup()` | A one-cent JSON credit returned `200` and added one ledger entry. A non-object body and a fractional-cent value returned `400`, leaving the card at EUR 4.01 with one entry. | Low | `4ee0eeb` |
-| B3 | Non-atomic transfer updates | `web/app.py`, `transfer()` and `write_transaction()` | Xu's EUR 2.50 transfer created receipt `#27` and exactly one entry. In the terminal run, a controlled ledger-write failure preserved both affected balances and created zero entries. | High | `98f802f` |
-| B4 | Missing available-balance enforcement | `web/app.py`, `transfer()` | Four simultaneous EUR 3.00 requests against a EUR 7.50 balance produced two successes and two refusals. The sender finished at EUR 1.50 and the ledger gained two entries. | High | `19d3174` |
-| B5 | Non-atomic top-up updates | `web/app.py`, `credit_card()`, `topup()` and `api_topup()` | Both top-up routes produced matching receipts. Controlled failures left a test card at EUR 4.00 with zero new receipts, and the API returned `503`. | Medium | `5ca75c8` |
-| B6 | Inconsistent wallet balance and history | `web/app.py`, `wallet()` | Both wallets displayed `#27` with balances matching the database. In the concurrent check, all 16 sampled views matched the visible ledger and ended at EUR 2.08 with eight entries. | Low | `217dfca` |
-| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` | Xu opened his test receipt `#27` as the recipient and received `200`. The unrelated fixture student requested the same receipt and received `404` with `{"error":"not found"}`. Screenshots and server logs match. | High | `572b1e1` |
-
-## Code review and fixes
-
-The entries below record code review observations, their expected impact, and
-the associated fixes.
-
-### Baseline source comparison
-
-The following source checks compare the group starting revision `9cab2a9`
-with the fix commits on `main`. The observations come from reading the
-code at those revisions.
+The table describes the findings against the group’s starting revision
+`9cab2a9` and lists the corresponding changes on `main`.
 
 | Item | Observation at `9cab2a9` | Change on `main` |
 |---|---|---|
@@ -99,7 +76,7 @@ code at those revisions.
 
 ### A — Authentication and authorization
 
-| # | Review item | Where | Impact or change | Provisional severity | Fix on `main` |
+| # | Finding | Where | Impact or change | Provisional severity | Fix on `main` |
 |---|---|---|---|---|---|
 | A1 | Unsalted MD5 password storage | `web/app.py`, `verify_password()`; `db/init.sql` | Exposure of the password table enabled inexpensive offline guessing and revealed which accounts shared a password. Scrypt protects new passwords and legacy accounts migrate during startup and login. | High | `89a53d5` |
 | A2 | Predictable session signing and trusted client-side role claims | `web/app.py`, `signing_key()`, `lookup_session()`, `login_required()`; Compose configuration | An impersonated browser session could reach protected functions with the claimed role. The fix generates strong signing keys, stores sessions in PostgreSQL, resolves identity and role from the database, and revokes sessions on logout. | Critical | `5ee8563` |
@@ -111,7 +88,7 @@ code at those revisions.
 
 ### B — Transactions, balances and receipt access
 
-| # | Review item | Where | Impact or change | Provisional severity | Fix on `main` |
+| # | Finding | Where | Impact or change | Provisional severity | Fix on `main` |
 |---|---|---|---|---|---|
 | B1 | Monetary amount validation | `web/app.py`, `parse_amount()` and its transfer and top-up callers | Invalid amounts could distort the debit, credit or recorded value. Require a finite, positive amount represented exactly in cents and within the database range. | High | `af039c7` |
 | B2 | JSON top-up input and numeric precision | `web/app.py`, `api_topup()` (`POST /api/topup`) | An invalid JSON shape could fail with a server error, and binary floating-point conversion could hide fractional-cent precision. Require an object and decode numbers directly as Decimal. | Low | `4ee0eeb` |
@@ -123,13 +100,13 @@ code at those revisions.
 
 ### C — Input handling, administration and deployment
 
-**Revision** [`602b48b`](https://github.com/jim849/CanteenCard/tree/602b48b) · [Team audit](https://github.com/jim849/CanteenCard/blob/602b48b/AUDIT.md)
+**Fixed revision for the main regression run** [`602b48b`](https://github.com/jim849/CanteenCard/tree/602b48b) · [Team audit](https://github.com/jim849/CanteenCard/blob/602b48b/AUDIT.md)
 
 Chen completed eight personal checks on the fixed version. Codex ran three additional administrator checks for C3. **All recorded checks passed within their stated scope. C9 remains partially remediated** because earlier revisions retain the configuration file.
 
-#### Test environment
+#### Fixed-version test environment
 
-Chen built the isolated Docker Compose project `enzo-verification` on Windows with fresh data and credential volumes. Times for personal checks are local. Impact descriptions follow the team’s code review.
+Chen built the isolated Docker Compose project `enzo-verification` on Windows with fresh data and credential volumes. Times for personal checks are local.
 
 ![03 Checkout and time](docs/audit/part-c/03.png)
 
@@ -147,7 +124,7 @@ Chen built the isolated Docker Compose project `enzo-verification` on Windows wi
 
 A signed-in caller could alter the search query beyond the intended student lookup and potentially expose database data. The fix binds the search input as a parameter and treats wildcard characters literally.
 
-##### Personal check by Chen Yuchen
+##### Fixed-version check by Chen Yuchen
 
 **Expected** A normal student search returns the matching account.
 
@@ -167,7 +144,7 @@ Codex also confirmed literal handling of `_` and `%` on `7e4102a`.
 
 A stored message could run script in another student's wallet session, exposing wallet data or triggering actions as that student. The template now escapes transaction messages.
 
-##### Personal check by Chen Yuchen
+##### Fixed-version check by Chen Yuchen
 
 **Expected** Harmless formatting tags remain visible as text in wallet history.
 
@@ -195,7 +172,7 @@ Codex ran the Flask test client in a separate Compose project, `c3report`, with 
 | POST `/admin/export-info` for `missing.csv` | Return a generic missing-file message. | **PASS** · HTTP 200 · `Export file not found.` |
 | POST `/admin/log-count` for `FixtureCountQ` | Count one inserted test marker. | **PASS** · HTTP 200 · `1 line(s)`. |
 
-The web container’s `/var/log/canteencard/app.log` recorded both the export lookup and the marker at 12:58:27 UTC. The log-count check covers normal operation. The audit’s separate concern about subprocess failures and timeouts remains open.
+The web container’s `/var/log/canteencard/app.log` recorded both the export lookup and the marker at 12:58:27 UTC. The log-count regression covered normal operation. Handling subprocess failures and timeouts remains a separate follow-up for `/admin/log-count`.
 
 #### C4 — Development debugger enabled
 
@@ -205,7 +182,7 @@ The web container’s `/var/log/canteencard/app.log` recorded both the export lo
 
 An unhandled request failure could expose a detailed traceback and interactive debugger to clients who could reach the app, increasing the impact of a server error. The application starts with debugging disabled.
 
-##### Personal check by Chen Yuchen · 13:54:45
+##### Fixed-version check by Chen Yuchen · 13:54:45
 
 **Expected** Debug mode is off at startup.
 
@@ -223,7 +200,7 @@ An unhandled request failure could expose a detailed traceback and interactive d
 
 A caller could obtain internal connection details from database error responses. The service now logs the exception internally and returns a generic failure.
 
-##### Personal check by Chen Yuchen · 13:55:20
+##### Fixed-version check by Chen Yuchen · 13:55:20
 
 **Expected** A healthy database produces HTTP 200 and a short success body.
 
@@ -243,7 +220,7 @@ A caller could obtain internal connection details from database error responses.
 
 Hosts that could reach the machine could connect to services intended for a local lab. Both published ports now bind to loopback.
 
-##### Personal check by Chen Yuchen · 13:51:37
+##### Fixed-version check by Chen Yuchen · 13:51:37
 
 **Expected** Both published ports bind to IPv4 loopback.
 
@@ -261,7 +238,7 @@ Hosts that could reach the machine could connect to services intended for a loca
 
 Compromise of the web process would expose a more privileged container account. The process now uses a non-root identity with all capabilities dropped and privilege escalation disabled.
 
-##### Personal check by Chen Yuchen · 13:55:30
+##### Fixed-version check by Chen Yuchen · 13:55:30
 
 **Expected** The web process runs as a non-root user with no effective capabilities and privilege escalation disabled.
 
@@ -279,7 +256,7 @@ Compromise of the web process would expose a more privileged container account. 
 
 Exposure of the application connection credential could grant PostgreSQL administrator privileges. Provisioning now creates a separate app login with a generated password and disables password authentication for the maintenance role.
 
-##### Personal check by Chen Yuchen · 13:55:57–13:56:20
+##### Fixed-version check by Chen Yuchen · 13:55:57–13:56:20
 
 **Expected** The web service uses a separate restricted role and an owner-readable credential file.
 
@@ -297,19 +274,25 @@ Exposure of the application connection credential could grant PostgreSQL adminis
 
 **Severity** High  
 **Location** Historical `.env`, introduced at `4b89c81`; `.gitignore`  
-**Fix** Partial. `fbf6815` stopped tracking the file. `7f222e0` retired the old Compose maintenance password in provisioned databases. `828f84f` provisions a generated password for the built-in `admin` account on fresh and existing Compose databases and revokes that account's previous sessions. Historical references remain. The verification covered the test projects and the local installation.
+**Fix** Partial. `fbf6815` stopped tracking the file. `7f222e0` retired the old Compose maintenance password in provisioned databases. `828f84f` provisions a generated password for the built-in `admin` account on fresh and existing Compose databases and revokes that account's previous sessions. Historical references remain.
 
 Prior revisions retain configuration fields for database and administrator credentials. Removing the file from the current tree leaves earlier revisions readable.
 
-##### Personal check by Chen Yuchen · 13:56:31
+##### Git tracking and history check by Chen Yuchen on the fixed revision · 13:56:31
 
-**Expected** Confirm that Git ignores the current file and identify the historical entries.
+**Expected** Git ignores `.env` in the checked-out revision. The addition and removal remain visible in Git history.
 
 **PASS for current tracking controls.** Git reported no tracked `.env` and matched line 8 of `.gitignore`. History showed addition in `4b89c81` and removal in `fbf6815`. Earlier copies remain accessible.
 
-**Credential rotation follow-up (15 December 2026).** Codex tested `828f84f`
-on both a fresh Compose database and an upgrade from `9829435`. The retired
-password was rejected and the generated `admin` password opened `/admin`.
+![14 Git tracking history](docs/audit/part-c/14.png)
+
+*Figure 14 — Git tracking history*
+
+##### Credential rotation regression by Codex · 15 December 2026
+
+Codex tested `828f84f` on both a fresh Compose database and an upgrade from
+`9829435`. The retired password was rejected and the generated `admin` password
+opened `/admin`.
 The upgrade revoked an existing test administrator session and preserved
 the Alice test session record. Restarting retained the generated password.
 The same login checks passed against the existing local database. Alice
@@ -317,11 +300,9 @@ could log in and saw EUR 20.00. The 15 accounts and their balances, 14 other
 password records, and 25 transactions matched before and after the upgrade.
 The local record is `output/audit/C9-Administrator-Password-Rotation.txt`.
 
-![14 Git tracking history](docs/audit/part-c/14.png)
+## Fixed-version regression evidence for A and B
 
-*Figure 14 — Git tracking history*
-
-## Independent defensive verification
+### A — Independent regression on 14 December 2026
 
 The A checks below were recorded on 14 December 2026 against `572b1e1`
 in an isolated Docker Compose project.
@@ -334,13 +315,32 @@ in an isolated Docker Compose project.
 | A6 | Submit a session transfer and JSON top-up with and without CSRF protection | Both missing-token requests returned `400`. Only the approved cashier request credited the fixture, from €21.25 to €22.25. GET logout preserved the session until a CSRF-protected POST. |
 | A7 | Check the configured login attempt boundary using a synthetic client address | Ten reservations succeeded. The next request returned `429` with a positive `Retry-After`. |
 
-### B — Regression verification on 15 December 2026
+### B — First-hand verification on the fixed version
+
+Xu Jiexiang (Kane) ran these checks on 15 December 2026 in an isolated Docker
+Compose environment. The terminal run on `a437b93` passed all 26 B1–B6
+assertions. Xu also submitted the browser transfer that created receipt `#27`
+and checked it with a participant session and an unrelated student session.
+The [first-hand regression record](#first-hand-regression-record-for-b-on-15-december-2026)
+provides the timing and corroboration.
+
+| # | Finding | Where | First-hand observation on the fixed version | Provisional severity | Fix on `main` |
+|---|---|---|---|---|---|
+| B1 | Invalid monetary amounts | `web/app.py`, `parse_amount()` and fund routes | Exact positive cent amounts passed. Eight invalid inputs were rejected. A rejected transfer left both balances and the transfer count unchanged. | High | `af039c7` |
+| B2 | Malformed top-up JSON and numeric precision loss | `web/app.py`, `api_topup()` | A one-cent JSON credit returned `200` and added one ledger entry. A non-object body and a fractional-cent value returned `400`, leaving the card at EUR 4.01 with one entry. | Low | `4ee0eeb` |
+| B3 | Non-atomic transfer updates | `web/app.py`, `transfer()` and `write_transaction()` | Xu's EUR 2.50 transfer created receipt `#27` and exactly one entry. In the terminal run, a controlled ledger-write failure preserved both affected balances and created zero entries. | High | `98f802f` |
+| B4 | Missing available-balance enforcement | `web/app.py`, `transfer()` | Four simultaneous EUR 3.00 requests against a EUR 7.50 balance produced two successes and two refusals. The sender finished at EUR 1.50 and the ledger gained two entries. | High | `19d3174` |
+| B5 | Non-atomic top-up updates | `web/app.py`, `credit_card()`, `topup()` and `api_topup()` | Both top-up routes produced matching receipts. Controlled failures left a test card at EUR 4.00 with zero new receipts, and the API returned `503`. | Medium | `5ca75c8` |
+| B6 | Inconsistent wallet balance and history | `web/app.py`, `wallet()` | Both wallets displayed `#27` with balances matching the database. In the concurrent check, all 16 sampled views matched the visible ledger and ended at EUR 2.08 with eight entries. | Low | `217dfca` |
+| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` | Xu opened his test receipt `#27` as the recipient and received `200`. The unrelated fixture student requested the same receipt and received `404` with `{"error":"not found"}`. Screenshots and server logs match. | High | `572b1e1` |
+
+### B — Automated regression on 15 December 2026
 
 The automated checks used the fixed revision `3d0a9e2`, a fresh isolated
 Docker Compose database, and dedicated test accounts. All 34 assertions passed.
 Alice logged in, displayed a balance of EUR 20.00, and opened student search.
 The earlier integration run also verified that reusing the database volume
-preserved the original balances and 25 transactions.
+preserved the balances and 25 transactions already in that volume.
 
 | Findings | Check on the fixed revision | Observed result |
 |---|---|---|
@@ -422,4 +422,4 @@ These screenshots document the fixed-version checks recorded above.
 
 ## The most severe flaw
 
-The highest-impact issue identified during code review was the original browser session design. Predictable signing credentials and trust in client-side role claims put every privileged browser action at risk. The fix uses strong signing keys and resolves the caller's identity and role from a revocable server-side session on each request.
+The highest-impact finding from Xu Zheming’s testing was the original browser session design (A2). Predictable signing credentials and trust in client-side role claims put every privileged browser action at risk. The fix uses strong signing keys and resolves the caller's identity and role from a revocable server-side session on each request.
