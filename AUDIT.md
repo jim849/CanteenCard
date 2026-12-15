@@ -87,6 +87,43 @@ and all 25 transactions.
 | B6 | Read a wallet with no transaction history and inspect the query | The wallet rendered the balance and empty history. It used one balance-and-history query. |
 | B7 | Check known participants and a separate test account with browser and Bearer authentication | Both participants received HTTP `200`. The unrelated account received `404`. An anonymous request received `401`. |
 
+### A regression evidence captured on 15 December 2026
+
+At 12:21 CET, Codex ran the automated checks for A1 through A7 against
+`3d0a9e2` in an isolated Docker Compose project with a fresh test database.
+All seven checks passed, and Alice logged in and saw EUR 20.00. The local
+capture `CanteenCard_A_Regression_2026-12-15.txt` records each check's result
+and fix commit. The tested `web/app.py` matched the working tree by SHA-256.
+
+### First-hand regression records for A1–A7
+
+Xu Zheming ran the following checks on his local Docker Compose instance on
+15 December 2026. All checks used the fixed revision `3d0a9e2`.
+
+| Check | Test performed | Observed result | Fix commit |
+|---|---|---|---|
+| A1 | Signed in as Alice and used a read-only database query to display the storage scheme of Alice's password. | Alice's student wallet showed EUR 20.00, and the query reported `scrypt`. | `89a53d5` |
+| A2 | Signed out using the wallet's Log out button, then opened `/wallet` again while signed out. | The logout returned to the login form. Opening `/wallet` redirected to `/login`. | `5ee8563` |
+| A3 | Requested Alice's receipt #9 with the same Bearer token before and after signing out. | The request returned HTTP `200` before logout and HTTP `401` afterward. The check confirms revocation on logout. | `7c070af` |
+| A4 | Called the browser top-up handler in a local test context with a simulated student identity and mocked the credit function. | The handler returned HTTP `302` to `/login` and made zero calls to the credit function. | `5027f2b` |
+| A5 | Called the user creation handler in a simulated administrator context with a valid test CSRF token and an unsupported role. Database calls were mocked. | The handler displayed `Unknown user role.`, redirected to `/admin` with HTTP `302`, and made zero database calls. | `5027f2b` |
+| A6 | Ran the form CSRF validator with no submitted token and again with a token matching the test session. | The missing-token check returned HTTP `400`. The matching token was accepted. | `32817a4` |
+| A7 | Checked the rate limit in a local test process using a simulated source and clock. | The first 10 attempts were permitted. The next login check returned HTTP `429` with `Retry-After: 60`. A new attempt was permitted after the simulated window elapsed. | `8ef4f11` |
+
+#### Optional screenshot index
+
+The original screenshots are kept in the local `output/audit/` directory.
+
+| Check | Local screenshots |
+|---|---|
+| A1 | `A1-Alice-Wallet.png`, `A1-Password-Storage-Scheme.png` |
+| A2 | `A2-Login-Page-After-Logout.png`, `A2-Wallet-Redirect-To-Login.png` |
+| A3 | `A3-Bearer-Receipt-Before-After-Logout.png` |
+| A4 | `A4-Student-TopUp-Role-Check.png` |
+| A5 | `A5-Unsupported-Role-Rejected.png` |
+| A6 | `A6-CSRF-Form-Validation.png` |
+| A7 | `A7-Login-Rate-Limit.png` |
+
 ## The most severe flaw
 
 The highest-impact issue identified during code review was the original browser session design. Predictable signing credentials and trust in client-side role claims put every privileged browser action at risk. The fix uses strong signing keys and resolves the caller's identity and role from a revocable server-side session on each request.
