@@ -53,10 +53,22 @@ code at those revisions.
 | A5 | At `9cab2a9`, creating an account required the administrator role. The handler stored the submitted role without checking whether the application supported it. | `5027f2b` restricts account creation to the `student`, `cashier`, and `admin` role values. |
 | A6 | At `9cab2a9`, the browser forms carried no CSRF tokens, and the handlers for state-changing requests did not validate them. `GET /logout` cleared the browser session directly. | `32817a4` added token validation to the protected request handlers and requires a CSRF-protected `POST` to sign out. |
 | A7 | At `9cab2a9`, a failed login displayed `Wrong username or password.`. The application had no attempt limit and returned neither HTTP `429` nor a `Retry-After` header on that path. | `8ef4f11` added a per-client attempt limit and returns HTTP `429` with `Retry-After` when the limit is reached. |
-| B3 | `transfer()` called the autocommit database helper separately for the debit, credit, and ledger entry. | `98f802f` puts those writes in a single transaction. |
-| B7 | `api_receipt()` looked up the receipt by ID. | `572b1e1` constrains the lookup to transactions in which the caller participated. |
+| B1 | `parse_amount()` rounded amounts to two decimal places. It lacked a shared check for finite, positive amounts that fit the database and represent exact cents. | `af039c7` added finite, positive, exact-cent and storage-range checks. |
+| B2 | `api_topup()` assumed the decoded JSON body was an object. Fractional JSON numbers went through binary floating-point decoding before amount validation. | `4ee0eeb` validates the JSON object shape and decodes numbers directly as `Decimal`. |
+| B3 | `transfer()` called the autocommit database helper separately for the debit, credit, and ledger entry. | `98f802f` puts those writes in a single transaction so they can be rolled back together. |
+| B4 | `transfer()` debited the sender without checking available funds or locking the affected account rows in the transfer transaction. | `98f802f` introduced account row locking. `19d3174` checks available funds while those locks are held. |
+| B5 | `credit_card()` updated the balance and inserted the top-up receipt through separate autocommit calls. | `5ca75c8` puts both writes in one transaction for browser and JSON top-ups. |
+| B6 | `wallet()` read the balance and transaction history with two database calls. A transaction committed between the calls could make the results reflect different points in time. | `217dfca` reads both together in a single query. |
+| B7 | `api_receipt()` authenticated the caller and looked up the receipt by ID alone. The lookup lacked a transaction-participant check. | `572b1e1` constrains the lookup to transactions in which the caller participated. |
+| C1 | `search()` concatenated the submitted search text into the SQL statement. | `6bf2cd8` binds the search input as a SQL parameter and treats wildcard characters literally. |
 | C2 | The wallet template explicitly exempted stored messages from HTML escaping. | `cc5c0f5` restores default template escaping for those messages. |
-| C3 | `admin_export_info()` invoked a shell to display export metadata. | `4768bd8` reads metadata directly from a file in the export directory. |
+| C3 | `admin_export_info()` passed the submitted filename to a shell command without resolving it to a regular file inside the export directory. | `4768bd8` reads file metadata directly and checks that the resolved regular file is inside the export directory. |
+| C4 | The Flask entry point enabled the development debugger. | `98619e6` disables debug mode in the entry point. |
+| C5 | `healthz()` included the underlying database exception in its HTTP `500` response. | `98619e6` returns a generic error and sends diagnostic details to the server log. |
+| C6 | Compose published the Web and PostgreSQL ports without a loopback host binding. | `d62762d` binds ports `8081` and `5433` to `127.0.0.1`. |
+| C7 | The Web image did not select a non-root runtime user. Some application files or directories were writable by other users. | `d62762d` configures a non-root user, narrows file permissions, drops capabilities, and prevents privilege escalation. |
+| C8 | The Web service connected as the same PostgreSQL role used for database initialization. | `7f222e0` provisions a separate, restricted Web role and removes the maintenance role's network password. |
+| C9 | The `.env` file was already absent from the `9cab2a9` tree, but the earlier commit `4b89c81` containing it was still reachable. | `fbf6815` stopped tracking `.env` before the baseline. `7f222e0` retired the old Compose maintenance password in provisioned databases. The historical file remains reachable. |
 
 ### A — Authentication and authorization
 
