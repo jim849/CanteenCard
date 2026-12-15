@@ -38,7 +38,7 @@ members or Codex are regression results. The severity ratings are provisional.
 | C6 | Web and database ports published on all interfaces | `docker-compose.yml`, port mappings | The baseline published ports without a loopback host binding. Chen Yuchen checked that the fixed version bound both published ports to `127.0.0.1`. | Other hosts could reach services intended for a local lab. | Medium | `d62762d` |
 | C7 | Web container ran as root with default privileges | `web/Dockerfile` and the Compose Web service | The baseline selected no non-root user and allowed broad write permissions. Chen Yuchen confirmed that the fixed process used UID `10001`, had zero effective capabilities, and had no-new-privileges enabled. | A compromised Web process would have broader access within the container. | Medium | `d62762d` |
 | C8 | Shared database administrator credential used by the app | `docker-compose.yml`, `db/setup.sh` and `web/app.py` | The baseline Web process used the database initialization role. Chen Yuchen confirmed that the fixed Web service used a separate role without PostgreSQL administrative privileges. | Exposure of the application connection credential could grant database administrator access. | High | `7f222e0` |
-| C9 | Sensitive local configuration retained in Git history | Historical `.env` and `.gitignore` | The file was absent from the baseline tree but remained in earlier revisions. Chen Yuchen confirmed that it was untracked and ignored in the current revision. | People with repository access could read earlier configuration values. | High | Partial: `fbf6815` stopped tracking the file. `7f222e0` retired the previous Compose database password. Historical data remains. |
+| C9 | Sensitive local configuration retained in Git history | Historical `.env`, `.gitignore`, and Compose credential setup | The file was absent from the baseline tree but remained in earlier revisions. Chen Yuchen confirmed that it was untracked and ignored. Automated follow-up verified that the retired administrator password was rejected on both fresh and upgraded Compose databases. | People with repository access could read earlier configuration values. The previous database and administrator passwords are retired in updated Compose installations. | High | Partial: `fbf6815` stopped tracking the file, `7f222e0` retired the previous Compose database password, and `828f84f` rotated the built-in administrator password. Historical data remains. |
 
 ### B — First-hand verification on the fixed version
 
@@ -95,7 +95,7 @@ code at those revisions.
 | C6 | Compose published the Web and PostgreSQL ports without a loopback host binding. | `d62762d` binds ports `8081` and `5433` to `127.0.0.1`. |
 | C7 | The Web image did not select a non-root runtime user. Some application files or directories were writable by other users. | `d62762d` configures a non-root user, narrows file permissions, drops capabilities, and prevents privilege escalation. |
 | C8 | The Web service connected as the same PostgreSQL role used for database initialization. | `7f222e0` provisions a separate, restricted Web role and removes the maintenance role's network password. |
-| C9 | The `.env` file was already absent from the `9cab2a9` tree, but the earlier commit `4b89c81` containing it was still reachable. | `fbf6815` stopped tracking `.env` before the baseline. `7f222e0` retired the old Compose maintenance password in provisioned databases. The historical file remains reachable. |
+| C9 | The `.env` file was already absent from the `9cab2a9` tree, but the earlier commit `4b89c81` containing it was still reachable. | `fbf6815` stopped tracking `.env` before the baseline. `7f222e0` retired the old Compose maintenance password, and `828f84f` rotates the built-in administrator password on startup. The historical file remains reachable. |
 
 ### A — Authentication and authorization
 
@@ -297,7 +297,7 @@ Exposure of the application connection credential could grant PostgreSQL adminis
 
 **Severity** High  
 **Location** Historical `.env`, introduced at `4b89c81`; `.gitignore`  
-**Fix** Partial. `fbf6815` stopped tracking the file. `7f222e0` retired the old Compose maintenance password in provisioned databases. Historical references remain, and the status of other deployments was not verified.
+**Fix** Partial. `fbf6815` stopped tracking the file. `7f222e0` retired the old Compose maintenance password in provisioned databases. `828f84f` provisions a generated password for the built-in `admin` account on fresh and existing Compose databases and revokes that account's previous sessions. Historical references remain. The verification covered the test projects and the local installation.
 
 Prior revisions retain configuration fields for database and administrator credentials. Removing the file from the current tree leaves earlier revisions readable.
 
@@ -306,6 +306,16 @@ Prior revisions retain configuration fields for database and administrator crede
 **Expected** Confirm that Git ignores the current file and identify the historical entries.
 
 **PASS for current tracking controls.** Git reported no tracked `.env` and matched line 8 of `.gitignore`. History showed addition in `4b89c81` and removal in `fbf6815`. Earlier copies remain accessible.
+
+**Credential rotation follow-up (15 December 2026).** Codex tested `828f84f`
+on both a fresh Compose database and an upgrade from `9829435`. The retired
+password was rejected and the generated `admin` password opened `/admin`.
+The upgrade revoked an existing test administrator session and preserved
+the Alice test session record. Restarting retained the generated password.
+The same login checks passed against the existing local database. Alice
+could log in and saw EUR 20.00. The 15 accounts and their balances, 14 other
+password records, and 25 transactions matched before and after the upgrade.
+The local record is `output/audit/C9-Administrator-Password-Rotation.txt`.
 
 ![14 Git tracking history](docs/audit/part-c/14.png)
 
