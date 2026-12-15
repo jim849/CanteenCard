@@ -108,6 +108,23 @@ Compose environment. The transfer was recorded at 13:25:53 Europe/Paris.
 This records the successful path on the fixed version. The injected-failure
 and concurrent cases above are covered by the separate automated regression.
 
+#### B1–B6 regression run started by Xu Jiexiang
+
+On 15 December 2026 at 13:33:23 Europe/Paris, Xu ran the local test runner
+in the terminal against revision `a437b93` and the isolated Compose project.
+All 26 assertions passed. The pasted terminal output matches the local evidence
+log `b-checks.Sokw77Zn`. The runner used separate test accounts and controlled
+faults for the rollback checks.
+
+| Findings | What Xu recorded from his run |
+|---|---|
+| B1 | Exact positive cent amounts passed. Eight invalid inputs were rejected. A rejected transfer left the fixture balances at EUR 10.00 and EUR 5.00 with zero entries. |
+| B2 | A numeric JSON credit returned `200`, added one cent and wrote one entry. A non-object body and a fractional-cent value returned `400`, leaving the card at EUR 4.01 with one entry. |
+| B3 | The normal EUR 2.50 transfer brought both fixture balances to EUR 7.50 and generated one entry. The controlled ledger-write failure left the separate affected pair at EUR 7.50 and EUR 4.00 with zero entries between them. |
+| B4 | Of four simultaneous EUR 3.00 transfers from a balance of EUR 7.50, two succeeded and two were refused. Balances ended at EUR 1.50 and EUR 13.50, and the ledger went from one entry to three. |
+| B5 | The form and JSON credits brought the fixture from EUR 13.50 to EUR 17.75 with matching receipts. Controlled failures left a separate card at EUR 4.00 with zero new receipts. JSON returned `503`. |
+| B6 | All 16 sampled wallet views agreed with the entries shown while eight one-cent credits ran. The final wallet showed EUR 2.08 and eight entries. |
+
 ### A regression evidence captured on 15 December 2026
 
 At 12:21 CET, Codex ran the automated checks for A1 through A7 against
