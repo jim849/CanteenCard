@@ -34,13 +34,13 @@ the associated fixes.
 
 | # | Review item | Where | Impact or change | Provisional severity | Fix on `main` |
 |---|---|---|---|---|---|
-| B1 | Monetary amount validation | `web/app.py`, `parse_amount()` and its transfer and top-up callers | Require a finite, positive amount represented exactly in cents and within the database range. |  | `af039c7` |
-| B2 | JSON top-up input and numeric precision | `web/app.py`, `api_topup()` (`POST /api/topup`) | Require a JSON object and decode numbers directly as Decimal so the submitted amount retains its decimal precision. |  | `4ee0eeb` |
-| B3 | Transfer updates and ledger atomicity | `web/app.py`, `transfer()` (`POST /transfer`) and `write_transaction()` | Commit the debit, credit and transfer record together so an error rolls back all three writes. |  | `98f802f` |
-| B4 | Available funds and concurrent transfers | `web/app.py`, `transfer()` (`POST /transfer`) | Check the sender's available balance while the account rows are locked and refuse transfers that would overdraw it. |  | `19d3174` |
-| B5 | Top-up balance and receipt atomicity | `web/app.py`, `credit_card()`, `topup()` and `api_topup()` | Use one transaction for the balance credit and its receipt on both top-up routes. |  | `5ca75c8` |
-| B6 | Consistent wallet balance and history | `web/app.py`, `wallet()` (`GET /wallet`) | Read the balance and history in one query so both use the same database snapshot. |  | `217dfca` |
-| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` (`GET /api/receipt/<int:receipt_id>`) | Check the authenticated identity against the transaction's sender or recipient before returning a receipt. |  | `572b1e1` |
+| B1 | Monetary amount validation | `web/app.py`, `parse_amount()` and its transfer and top-up callers | Invalid amounts could distort the debit, credit or recorded value. Require a finite, positive amount represented exactly in cents and within the database range. | High | `af039c7` |
+| B2 | JSON top-up input and numeric precision | `web/app.py`, `api_topup()` (`POST /api/topup`) | An invalid JSON shape could fail with a server error, and binary floating-point conversion could hide fractional-cent precision. Require an object and decode numbers directly as Decimal. | Low | `4ee0eeb` |
+| B3 | Transfer updates and ledger atomicity | `web/app.py`, `transfer()` (`POST /transfer`) and `write_transaction()` | An interrupted transfer could leave a partial balance change or omit the ledger entry. Commit the debit, credit and transfer record in one transaction. | High | `98f802f` |
+| B4 | Available funds and concurrent transfers | `web/app.py`, `transfer()` (`POST /transfer`) | A transfer could drive the sender balance below zero. Check available funds while the accounts are locked and refuse an overdraft. | High | `19d3174` |
+| B5 | Top-up balance and receipt atomicity | `web/app.py`, `credit_card()`, `topup()` and `api_topup()` | A failed ledger insert could leave a credited balance without a receipt. Use one transaction for the credit and receipt on both routes. | Medium | `5ca75c8` |
+| B6 | Consistent wallet balance and history | `web/app.py`, `wallet()` (`GET /wallet`) | Concurrent writes could make the displayed balance and history describe different points in time. Read them in one query. | Low | `217dfca` |
+| B7 | Missing receipt ownership check | `web/app.py`, `api_receipt()` (`GET /api/receipt/<int:receipt_id>`) | An unrelated authenticated account could read transaction details. Require the authenticated identity to be the sender or recipient. | High | `572b1e1` |
 
 ### C — Input handling, administration and deployment
 
@@ -61,10 +61,7 @@ The admin log-count route was also reviewed. It invokes `grep` as an argument li
 ## Independent defensive verification
 
 The A and C checks below were recorded on 14 December 2026 against `572b1e1`
-in an isolated Docker Compose project. The B checks summarize a separate
-automated integration run against the same revision. In that run, Alice logged in and
-showed EUR 20.00 in a fresh database. An upgrade kept the existing balances
-and all 25 transactions.
+in an isolated Docker Compose project.
 
 | Findings | Check on the fixed revision | Result |
 |---|---|---|
@@ -79,13 +76,37 @@ and all 25 transactions.
 | C6, C7, C8 | Inspect published bindings, Linux process privileges, app role grants and the maintenance role's password state | Ports bound to `127.0.0.1:8081` and `127.0.0.1:5433`. UID was `10001` with zero effective capabilities and `NoNewPrivs=1`. The app role lacked superuser, database creation, role creation and public schema creation privileges. The maintenance role had no network password. |
 | C9 | Inspect the historical and current tree entries for `.env` | Present in `4b89c81` and absent from the current tree. The historical entry remains reachable. |
 
-| B1 | Check legal cents and invalid values at the amount parser | Valid positive cents passed. Nonfinite, nonpositive, excessive and fractional-cent values were rejected. |
-| B2 | Compare a normal numeric JSON top-up and a request with an invalid JSON structure | The decimal amount was preserved. The invalid structure returned HTTP `400`. |
-| B3 | Check a normal transfer and simulate a failure while recording it | Successful transfer updated both balances and wrote one record. The simulated failure rolled back both balance changes. |
-| B4 | Run concurrent transfers using dedicated local test accounts | One transfer succeeded and one was refused for insufficient funds. Total funds and recorded transactions matched. |
-| B5 | Verify the form and API top-ups, then simulate a ledger failure | Normal credits had matching receipts. A simulated failure returned HTTP `503` and left the balance and ledger unchanged. |
-| B6 | Read a wallet with no transaction history and inspect the query | The wallet rendered the balance and empty history. It used one balance-and-history query. |
-| B7 | Check known participants and a separate test account with browser and Bearer authentication | Both participants received HTTP `200`. The unrelated account received `404`. An anonymous request received `401`. |
+### B — Regression verification on 15 December 2026
+
+The automated checks used the fixed revision `3d0a9e2`, a fresh isolated
+Docker Compose database, and dedicated test accounts. All 34 assertions passed.
+Alice logged in, displayed a balance of EUR 20.00, and opened student search.
+The earlier integration run also verified that reusing the database volume
+preserved the original balances and 25 transactions.
+
+| Findings | Check on the fixed revision | Observed result |
+|---|---|---|
+| B1 | Accept exact positive cent amounts and reject invalid values before a transfer changes any data | The parser accepted EUR 0.01, EUR 1.23 with trailing zeros, and EUR 999999.99. It rejected eight invalid inputs. A rejected transfer left balances at EUR 10.00 and EUR 5.00 with zero transfer records. |
+| B2 | Preserve an exact cent in the numeric JSON path and reject invalid input | The valid request returned `200` and credited EUR 0.01, bringing the card from EUR 4.00 to EUR 4.01 with one ledger entry. A non-object body and a fractional-cent numeric value both returned `400` and left that state unchanged. |
+| B3 | Record a valid transfer and force PostgreSQL to reject the ledger insertion for a separate fixture | The EUR 2.50 transfer brought balances from EUR 10.00 and EUR 5.00 to EUR 7.50 each with one entry. The injected failure left the affected pair at EUR 7.50 and EUR 4.00 with zero entries between them. |
+| B4 | Submit four concurrent EUR 3.00 transfers from a sender with EUR 7.50 | Two requests succeeded and two were refused for insufficient funds. The sender and receiver finished at EUR 1.50 and EUR 13.50, and their ledger grew from one transfer to three. |
+| B5 | Credit a card through both routes and force ledger failures for a separate test card | Form and JSON credits of EUR 3.25 and EUR 1.00 brought the card from EUR 13.50 to EUR 17.75 with matching receipts. With the injected failure, the form showed an error and JSON returned `503`. The affected card stayed at EUR 4.00 with zero new receipts. |
+| B6 | Read an empty wallet and sample balance and history while top-ups run | The wallet showed EUR 2.00 and no history initially. All 16 sampled views agreed with the visible cent-credit entries. The final wallet showed EUR 2.08 and eight entries. |
+| B7 | Read a test transfer receipt and a test top-up receipt with session and Bearer authentication | Both participants received `200` through both authentication methods. The unrelated test account received `404` through both methods. Anonymous requests returned `401`. |
+
+### First-hand regression record for B on 15 December 2026
+
+Xu Jiexiang personally submitted a EUR 2.50 transfer from `alice` to
+`b_personal_receiver` through the browser on revision `7e4102a` in an isolated
+Compose environment. The transfer was recorded at 13:25:53 Europe/Paris.
+
+| Findings | What Xu personally observed | Corroboration |
+|---|---|---|
+| B3, B6 | The sender wallet displayed “Money sent.” and EUR 17.50. The recipient wallet displayed EUR 7.50. Both histories showed EUR 2.50 and receipt `#27`. | The two wallet screenshots match the read-only database check. Balances started at EUR 20.00 and EUR 5.00. The number of transfers between the accounts increased from zero to one. |
+| B7 | Both participants' wallets displayed the link to `#27`. | The screenshots establish link visibility. A first-hand request to the receipt endpoint and the unrelated-account check remain pending. |
+
+This records the successful path on the fixed version. The injected-failure
+and concurrent cases above are covered by the separate automated regression.
 
 ### A regression evidence captured on 15 December 2026
 
