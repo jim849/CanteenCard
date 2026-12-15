@@ -23,7 +23,7 @@ CREATE TABLE transactions (
 
 -- Existing fixture passwords are wrapped with scrypt until their next login.
 -- admin (id 1), cashiers (ids 2..3)
-INSERT INTO users (username,password,role,balance) VALUES ('admin','md5-wrapped:scrypt:32768:8:1$ka8sfnrVxncZtMCY$61bcb751e322eeb06d473f0bae3008c2b3533005e9a2500823f44da67349135ee33884ce348fe3011b63edae119f69e46a263e6184601c63bdf99675f8ed7dd2','admin',0);
+INSERT INTO users (username,password,role,balance) VALUES ('admin','!','admin',0);
 INSERT INTO users (username,password,role,balance) VALUES ('cashier.wu','md5-wrapped:scrypt:32768:8:1$vwcZRpiKDru7hpfP$edd0acffc7ba6d1de7c8bb492ed1ba275fca27bb92e4f871a8bca993edb39ab97b1002d90b6ccae4b4cd0d39792c5e63a70a75dc945294de0dc2fd2b6d3d570a','cashier',0);
 INSERT INTO users (username,password,role,balance) VALUES ('cashier.diaz','md5-wrapped:scrypt:32768:8:1$XdLWtyPJPK23C8m4$76cb77673b5736f13e7268846f4fae32f078289d41b949f0bbfa2e922008cdcff399362d58d027ac9cc362bcb89a6cfb1cdf20440eb3440edf5bdb39d70dce9c','cashier',0);
 

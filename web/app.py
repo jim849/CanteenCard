@@ -33,6 +33,7 @@ DB_USER = os.environ.get("DB_USER", "canteencard")
 DB_PASSWORD_FILE = os.environ.get("DB_PASSWORD_FILE")
 DB_PASSWORD = (Path(DB_PASSWORD_FILE).read_text().strip() if DB_PASSWORD_FILE
                else os.environ.get("POSTGRES_PASSWORD", ""))
+ADMIN_PASSWORD_FILE = os.environ.get("ADMIN_PASSWORD_FILE")
 
 
 def signing_key(name):
@@ -99,6 +100,29 @@ def write_transaction():
 # --- Passwords ----------------------------------------------------------------
 LEGACY_PASSWORD_PREFIX = "md5-wrapped:"
 DUMMY_PASSWORD_HASH = generate_password_hash("unused login placeholder", method="scrypt")
+
+
+def provision_admin_password():
+    """Set the built-in administrator password and revoke its old sessions."""
+    if not ADMIN_PASSWORD_FILE:
+        raise RuntimeError("ADMIN_PASSWORD_FILE is required. Start the app with Docker Compose.")
+    password = Path(ADMIN_PASSWORD_FILE).read_text().strip()
+    if len(password) < 32:
+        raise RuntimeError("The generated administrator password is invalid")
+
+    with write_transaction() as cur:
+        cur.execute("SELECT id, password FROM users WHERE username = %s AND role = 'admin' FOR UPDATE",
+                    ("admin",))
+        admin = cur.fetchone()
+        if admin is None:
+            return
+        stored = admin["password"]
+        if stored.startswith("scrypt:") and check_password_hash(stored, password):
+            return
+
+        cur.execute("UPDATE users SET password = %s WHERE id = %s",
+                    (generate_password_hash(password, method="scrypt"), admin["id"]))
+        cur.execute("DELETE FROM auth_sessions WHERE user_id = %s", (admin["id"],))
 
 
 def upgrade_password_storage():
@@ -602,5 +626,6 @@ def healthz():
 
 
 if __name__ == "__main__":
+    provision_admin_password()
     upgrade_password_storage()
     app.run(host="0.0.0.0", port=5000, debug=False)

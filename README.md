@@ -85,7 +85,7 @@ HTTP method, a client request, or a redirect before editing both sides.
 - `GET /logout` shows a confirmation. Submit its form to end the session and revoke its API tokens. Browser sessions last up to 8 hours and Bearer tokens last up to 15 minutes. Reload the wallet to get a current token.
 - Compose can run without `SECRET_KEY` and `JWT_SECRET`. The app generates separate random keys in that case, so a web restart requires a new login. If you need keys to survive a restart, use two separate randomly generated values of at least 32 bytes in your local `.env`.
 - Login permits ten POST attempts per minute per client address in the local web process. A throttled client receives HTTP 429 and a `Retry-After` header.
-- The first start upgrades password storage in an existing database while preserving account passwords and balances. A database reset is unnecessary.
+- The first start upgrades password storage in an existing database while preserving student and cashier passwords and balances. A database reset is unnecessary.
 
 ### Local database access
 
@@ -94,6 +94,15 @@ login for the web app. Its generated password is kept in a local Docker volume.
 For database maintenance, use `docker compose exec db psql -U canteencard -d canteencard`.
 Running `docker compose up --build` also upgrades an existing Compose database
 and retires the old PostgreSQL password while keeping accounts and transactions.
+
+Compose generates a local password for the built-in `admin` account. The first
+startup applies it to new and existing databases and revokes older sessions for
+that account. The generated password persists in the local credentials volume.
+On macOS, this command copies it for local sign-in.
+
+```bash
+docker compose exec -T web cat /run/canteencard/admin-password | pbcopy
+```
 
 ### Integrating and handing in
 

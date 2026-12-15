@@ -22,6 +22,8 @@ services:
     image: postgres:15
     entrypoint: ["/bin/sh", "/opt/canteencard/setup.sh"]
     network_mode: none
+    environment:
+      ADMIN_PASSWORD_FILE: /run/canteencard/admin-password
     volumes:
       - db-socket:/var/run/postgresql
       - db-credentials:/run/canteencard
@@ -37,6 +39,7 @@ services:
       DB_NAME: canteencard
       DB_USER: canteencard_web
       DB_PASSWORD_FILE: /run/canteencard/db-password
+      ADMIN_PASSWORD_FILE: /run/canteencard/admin-password
       SECRET_KEY: ${SECRET_KEY:-}
       JWT_SECRET: ${JWT_SECRET:-}
     volumes:

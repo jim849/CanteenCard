@@ -2,18 +2,23 @@
 set -eu
 umask 077
 
-password_file=/run/canteencard/db-password
-if [ ! -s "$password_file" ]; then
-    password=$(od -An -v -N32 -tx1 /dev/urandom | tr -d '[:space:]')
-    test "${#password}" -eq 64
-    temporary_file=$(mktemp /run/canteencard/.db-password.XXXXXX)
-    trap 'rm -f -- "$temporary_file"' EXIT
-    printf '%s\n' "$password" > "$temporary_file"
-    mv "$temporary_file" "$password_file"
-fi
-chmod 0400 "$password_file"
-chown 10001:10001 "$password_file"
-CANTEENCARD_APP_PASSWORD=$(cat "$password_file")
+ensure_password_file() (
+    password_file=$1
+    if [ ! -s "$password_file" ]; then
+        password=$(od -An -v -N32 -tx1 /dev/urandom | tr -d '[:space:]')
+        test "${#password}" -eq 64
+        temporary_file=$(mktemp "$password_file.XXXXXX")
+        trap 'rm -f -- "$temporary_file"' EXIT
+        printf '%s\n' "$password" > "$temporary_file"
+        mv "$temporary_file" "$password_file"
+    fi
+    chmod 0400 "$password_file"
+    chown 10001:10001 "$password_file"
+)
+
+ensure_password_file /run/canteencard/db-password
+ensure_password_file "$ADMIN_PASSWORD_FILE"
+CANTEENCARD_APP_PASSWORD=$(cat /run/canteencard/db-password)
 export CANTEENCARD_APP_PASSWORD
 
 psql --no-psqlrc --set ON_ERROR_STOP=1 --host /var/run/postgresql \
